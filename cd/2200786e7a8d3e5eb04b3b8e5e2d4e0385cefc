@@ -1,0 +1,41 @@
+vllm/models/deepseek_v41/nvidia/model.py
+  s_d6988063cfa454::t_54447dd31bd896 44,147-173,203-222,417-429,665,722-723,725,727,755-756,800,803-808,836-839,996-998,1402-1408,1421,1425-1432,1452,1497-1499,1533-1534,1555,1561,1576-1577,1587
+tests/models/deepseek_v41/nvidia/test_mhc_dispatch.py
+  s_d6988063cfa454::t_54447dd31bd896 322-371
+docs/serving/expert_parallel_deployment.md
+  s_d6988063cfa454::t_54447dd31bd896 119-124
+tests/models/deepseek_v41/nvidia/specialized_decode/hopper/test_mhc_all_reduce.py
+  s_8ad9d07d1ec2a7::t_07aaf723ed893e 252-293
+vllm/model_executor/layers/fused_moe/runner/moe_runner.py
+  s_8ad9d07d1ec2a7::t_2cd86234a51419 61,516-517,519,545-550,757-758,865-866,868-871,873-874
+vllm/model_executor/layers/linear.py
+  s_8ad9d07d1ec2a7::t_7eda88b55a4d49 1872-1884,1898
+vllm/models/deepseek_v41/attention.py
+  s_8ad9d07d1ec2a7::t_5dd9864bdaeade 780-785,809
+vllm/models/deepseek_v41/nvidia/flashmla.py
+  s_8ad9d07d1ec2a7::t_7c4451dd7521c7 10,93-100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cd2200786e7a8d3e5eb04b3b8e5e2d4e0385cefc",
+  "prompts": {},
+  "sessions": {
+    "s_8ad9d07d1ec2a7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21766-3e54-7a93-9e31-a8b57af6af03",
+        "model": "unknown"
+      },
+      "human_author": "Cheng Rui <286040359@qq.com>"
+    },
+    "s_d6988063cfa454": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a0f1cb-29bf-7ea3-8651-a9a0ec4a111b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Cheng Rui <286040359@qq.com>"
+    }
+  }
+}
