@@ -1,0 +1,25 @@
+.buildkite/test_areas/expert_parallelism.yaml
+  s_8ad9d07d1ec2a7::t_b94c0766c4ef56 17-19,27
+tests/distributed/test_eplb_quant_scale_consistency.py
+  s_8ad9d07d1ec2a7::t_3dcfe0f9f88810 184-264
+vllm/model_executor/layers/quantization/utils/humming/moe.py
+  s_8ad9d07d1ec2a7::t_25b3aa04c44586 5,403-405,412,425-437
+vllm/utils/humming.py
+  s_8ad9d07d1ec2a7::t_7d1a18424fe95a 60-61,81-82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "974a5786f8be5ad12071630c2ad3c155daccd2f6",
+  "prompts": {},
+  "sessions": {
+    "s_8ad9d07d1ec2a7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21766-3e54-7a93-9e31-a8b57af6af03",
+        "model": "unknown"
+      },
+      "human_author": "Cheng Rui <286040359@qq.com>"
+    }
+  }
+}
