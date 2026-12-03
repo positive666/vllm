@@ -1,0 +1,844 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-en="LMCache MP · Shared prefix restore" data-zh="LMCache MP · 并发前缀回读">LMCache MP · Shared prefix restore</title>
+  <style>
+    * { box-sizing: border-box; }
+    :root { color-scheme: light; font: 100%/1.5 system-ui, sans-serif; color: #18332e; background: #f8f8f3; }
+    body { max-width: 66rem; margin: auto; padding: 0 clamp(1rem, 4vw, 3rem) 3rem; }
+    header, .figure-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
+    header { border-bottom: 1px solid #b7c6bc; min-height: 4rem; }
+    h1, h2 { font: 500 clamp(1.7rem, 4vw, 3.1rem)/1.15 Georgia, "Noto Serif CJK SC", serif; }
+    h1 { margin: 2rem 0 .65rem; }
+    h2 { font-size: clamp(1.35rem, 3vw, 2rem); margin: 0; }
+    h3, p, figure, ol { margin: 0; }
+    main > p { max-width: 68ch; color: #415b50; }
+    code, .cells { font-family: ui-monospace, monospace; }
+    a { color: #096353; text-underline-offset: .2em; }
+    fieldset { display: flex; flex-wrap: wrap; gap: .35rem; border: 0; padding: 0; margin: 0; min-width: 0; }
+    label { position: relative; cursor: pointer; padding: .35rem .65rem; border: 1px solid currentColor; border-radius: .35rem; }
+    label:has(input:checked) { color: #143e31; background: #d6eddf; }
+    label:has(input:focus-visible), a:focus-visible { outline: 3px solid #177ac3; outline-offset: 2px; }
+    .sr-only, label input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    html:not(:has(#lang-zh:checked)) main [lang="zh-CN"],
+    html:has(#lang-zh:checked) main [lang="en"], [hidden] { display: none !important; }
+    figure { margin-top: 1.5rem; color: #f2f7f1; background: #193732; border-radius: .7rem; }
+    .figure-head, .flow, figcaption { padding: 1rem clamp(.85rem, 2.7vw, 1.7rem); }
+    .figure-head { border-bottom: 1px solid #55736a; }
+    .figure-head label:has(input:focus-visible) { outline-color: white; }
+    .flow { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 1rem; }
+    h3 { font-size: 1rem; margin-bottom: .5rem; }
+    .cells { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem; list-style: none; padding: 0; }
+    .cells li { display: grid; text-align: center; padding: .45rem .2rem; border: 1px solid #83a99b; border-radius: .3rem; }
+    .cells small { font: .8rem/1.4 system-ui, sans-serif; }
+    .stored { color: #143b2e; background: #ace3c8; }
+    .cells .miss { border: 2px dashed #fac299; color: #ffdbb2; }
+    .operation { text-align: center; font-size: .8rem; }
+    .operation::after { display: block; content: '→'; font: 1.8rem/1 monospace; }
+    [data-view] + [data-view] { margin-top: .75rem; }
+    [data-state] [data-view] { margin-top: 0; }
+    [data-controls] { display: none; }
+    [data-state] [data-controls] { display: flex; }
+    figcaption { border-top: 1px solid #55736a; font-size: .93rem; }
+    @media (max-width: 600px) {
+      .flow { grid-template-columns: 1fr; gap: .6rem; }
+      .operation::after { content: '↓'; }
+    }
+    @media print {
+      header fieldset, [data-controls] { display: none !important; }
+      figure { break-inside: avoid; print-color-adjust: exact; }
+    }
+  </style>
+<style>article{min-width:0}article>p,article>ol{max-width:78ch;margin:.8rem 0}article>h2{margin-top:1.8rem}.revision{color:#476348;font:500 .9rem ui-monospace,monospace;overflow-wrap:anywhere}.track{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.45rem;padding:1rem}.track span{border:1px solid #88aaa0;padding:.65rem;overflow-wrap:anywhere}.track small,.track b{display:block}.barrow{display:grid;grid-template-columns:4.5rem minmax(0,1fr) 4.8rem;gap:.6rem;align-items:center;padding:.4rem .8rem}.barrow div{background:#354e48;height:1rem}.barrow i{background:#a1e4bd;height:100%;display:block}.scroll,pre{overflow:auto;max-width:100%}pre{padding:.7rem;background:#e8efea}table{border-collapse:collapse;width:100%;font-size:.9rem}td,th{border-bottom:1px solid #aab9af;padding:.5rem;text-align:left}figcaption{padding:1rem}ul,ol{padding-left:1.4rem}li{margin:.5rem 0}summary{cursor:pointer}details{margin:1rem 0}@media(max-width:560px){.track{grid-template-columns:repeat(2,minmax(0,1fr))}td,th{font-size:.79rem}}</style></head>
+<body>
+  <header>
+    <strong>LMCache</strong>
+    <fieldset class="language">
+      <legend class="sr-only">Language / 语言</legend>
+      <label><input id="lang-en" name="language" type="radio" value="en" checked><span lang="en">English</span></label>
+      <label><input id="lang-zh" name="language" type="radio" value="zh-CN"><span lang="zh-CN">中文</span></label>
+    </fieldset>
+  </header>
+  <main><article lang='en'><h1>Reusing a shared MP prefix</h1><p>Concurrent external hits can consume a full restore per request. Four 32K requests on an empty GPU cache are the smallest measured service case in this review.</p><p class='revision'>LMCache dev f5f5f3e431 · Candidate c6109029e780 · vLLM main b3b07b1466</p><figure data-switch><div class='figure-head'><h3>Four arrivals, one external prefix</h3><fieldset data-controls><label><input type='radio' name='layout-en' value='off' checked>0 ms</label><label><input type='radio' name='layout-en' value='on' >500 ms</label></fieldset></div><div class='track' data-view='off'><span><small>R1</small><b>[1,2]</b></span><span><small>R2</small><b>[3,4]</b></span><span><small>R3</small><b>[5,6]</b></span><span><small>R4</small><b>[7,8]</b></span></div><div class='track' data-view='on'><span><small>R1</small><b>[1,2]</b></span><span><small>R2</small><b>[1,2]</b></span><span><small>R3</small><b>[1,2]</b></span><span><small>R4</small><b>[1,2]</b></span></div><figcaption>The stock scheduler allocated four physical pairs. After publication the candidate reused one pair in the same allocator test.</figcaption></figure><figure><div class='figure-head'><h3>When reuse becomes safe</h3></div><div class='track'><span>Same chain + salt + tags</span><span>Leader LOOKUP / RETRIEVE</span><span>vLLM publishes local blocks</span><span>Follower rechecks APC</span></div><figcaption>Waiting starts before the follower contacts MP. Only vLLM decides which blocks a request receives.</figcaption></figure><figure><div class='figure-head'><h3>Loaded chunks in a 16-request burst</h3></div><div class='barrow'><span>0 ms</span><div><i style='width:100.0%'></i></div><b>14,859</b></div><div class='barrow'><span>500 ms</span><div><i style='width:6.8%'></i></div><b>1,016</b></div><figcaption>TP-aggregated MP counter per burst, 32,768 input tokens per request. See the distinct and cold controls below.</figcaption></figure><h2>Review the scheduling decision</h2><ol><li>Start at the eligibility check. It floors the last usable prompt position to an external chunk, then indexes the engine's chained block hash with the scheduler's resolved hash size. Equal lengths or token counts alone cannot join different token histories, cache salts or tags. <a href='https://github.com/positive666/LMCache/blob/c6109029e78014fc1c61debbfd17a0142f3eb2e7/lmcache/integration/vllm/lmcache_mp_connector.py#L2359'>_wait_before_lookup</a></li><li>The first arrival records an owner and an absolute deadline. Later matching requests return (None, False) before MP LOOKUP. A follower has neither a pending transfer nor a read lock, so cancellation uses ordinary request teardown. APC covering the boundary ends the wait. <a href='https://github.com/positive666/LMCache/blob/c6109029e78014fc1c61debbfd17a0142f3eb2e7/lmcache/integration/vllm/lmcache_mp_connector.py#L1450'>get_num_new_matched_tokens</a></li><li>A shorter external hit or miss drops the owner marker. Cancellation, failed receive and preemption release it too. An outstanding follower retains its first attempt, so a new group cannot restart the timer. Ineligible, eager-prefetch and disabled configurations use ordinary lookups. <a href='https://github.com/positive666/LMCache/blob/c6109029e78014fc1c61debbfd17a0142f3eb2e7/lmcache/integration/vllm/lmcache_mp_connector.py#L2404'>_forget_prefix_restore</a></li></ol><h2>Evidence and controls</h2><p>Serving used 8×H20, DeepSeek-V4.1-Flash, TP8/EP, adaptive DSpark5, a 32 GiB MP CPU L1 and 256-token chunks. A/B/B/A used the same serving image and code; the wait was 0 or 500 ms. GPU-cold waves reset only vLLM prefix caching after MP drained. Four repeats per shape per fresh engine, except the hot control (one). Throughput is total output tokens divided by total wave wall time. P95 is pooled nearest-rank time from barrier release to first content.</p><div class='scroll'><table><thead><tr><th>Burst</th><th>TP-aggregated chunks/wave</th><th>P95 TTFT (ms)</th><th>Output tokens/s</th><th>Change</th></tr></thead><tbody><tr><td>1, one prefix</td><td>1,016 → 1,016</td><td>341 → 299</td><td>164.6 → 184.5</td><td>+12.1%</td></tr><tr><td>4, one prefix</td><td>4,064 → 1,016</td><td>810 → 512</td><td>297.7 → 421.3</td><td>+41.5%</td></tr><tr><td>4, three prefixes</td><td>4,064 → 3,048</td><td>644 → 606</td><td>310.9 → 337.4</td><td>+8.5%</td></tr><tr><td>4, four prefixes</td><td>4,064 → 4,064</td><td>732 → 721</td><td>298.1 → 304.0</td><td>+2.0%</td></tr><tr><td>16, one prefix</td><td>14,859 → 1,016</td><td>2,291 → 618</td><td>430.2 → 993.5</td><td>+130.9%</td></tr><tr><td>16, four prefixes</td><td>15,621 → 6,350</td><td>2,243 → 1,677</td><td>420.0 → 624.0</td><td>+48.6%</td></tr><tr><td>4, GPU already hot</td><td>0 → 0</td><td>264 → 217</td><td>521.9 → 571.9</td><td>+9.6%</td></tr><tr><td>4, first cold miss</td><td>0 → 0</td><td>1,102 → 1,097</td><td>195.7 → 193.4</td><td>-1.2%</td></tr></tbody></table></div><p>The two connector suites passed 143 tests. Cases cover disabled and enabled options, the SWA full-hit boundary, owner cancellation, failed load, expiry and namespace isolation. Delayed-lookup cases verify no follower LOOKUP or FREE before admission, immediate release on cold/short hits, and eager-arrival behavior. <a href='https://github.com/positive666/LMCache/blob/c6109029e78014fc1c61debbfd17a0142f3eb2e7/tests/v1/test_mp_connector_kv_roles.py#L274'>Regression cases</a></p><pre>uv run --no-sync --python 3.12 python -m pytest -q tests/v1/test_mp_connector_kv_roles.py tests/v1/test_mp_connector_unfull_chunk.py</pre><h2>Shared cache identity and module dependencies</h2><p>The connector and storage now import the same pure tag extractor from the common package. The server still returns its ordered immutable mapping; the connector creates a sorted tuple for its local key. Existing server import paths, reserved names and validation behavior are preserved.</p><p><a href='https://github.com/positive666/LMCache/blob/c6109029e78014fc1c61debbfd17a0142f3eb2e7/lmcache/v1/common/request_tags.py#L25'>extract_request_tags</a> · <a href='https://github.com/positive666/LMCache/blob/c6109029e78014fc1c61debbfd17a0142f3eb2e7/lmcache/v1/distributed/api.py#L199'>get_request_tags</a></p><p>The dependency guard, identity/connector suites and timed cases passed on Linux: 165 tracked cases plus 16 supplement cases. A 402-input differential check compared tag order, immutable result type, hash and errors with the previous implementation. The GPU timing overlay used the same waiting logic on the fixed serving runtime.</p><h2>Compatibility and open questions</h2><p>The CPU source-head check uses the actual upstream scheduler and block allocator with simulated external I/O. Serving measurements used real MP and CUDA with the same fixed downstream runtime. Verify colder workloads and shorter overlaps before changing the default. An external transport stall can still cost a follower the configured wait plus scheduler delay.</p><p>Native CPU offload already has a related waiting mechanism. The MP change leaves ownership and transport intact. Admission batching, within-transfer staging and generic abort-lock ordering cover different operations. <a href='https://github.com/vllm-project/vllm/pull/29087'>vLLM #29087</a> · <a href='https://github.com/vllm-project/vllm/pull/57418'>vLLM #57418</a> · <a href='https://github.com/LMCache/LMCache/pull/6164'>LMCache #6164</a> · <a href='https://github.com/LMCache/LMCache/pull/6474'>LMCache #6474</a> · <a href='https://github.com/LMCache/LMCache/pull/6633'>LMCache #6633</a> · <a href='https://github.com/LMCache/LMCache/pull/6540'>LMCache #6540</a></p><p>Exact output-text matches on the fixed synthetic prompts were 51/196 and 44/196 across settings, versus 50/196 on repeated baseline and 58/196 on repeated candidate. Scheduling and adaptive speculation were active. The natural-answer check measures marker recovery; no broad accuracy benchmark was run.</p><details><summary>Per-setting and paired measurements</summary><pre>{
+  &quot;single&quot;: {
+    &quot;A&quot;: {
+      &quot;waves&quot;: 8,
+      &quot;requests&quot;: 8,
+      &quot;output_tok_s&quot;: 164.64,
+      &quot;ttft_p50_ms&quot;: 191.4,
+      &quot;ttft_p95_ms&quot;: 341.4,
+      &quot;e2e_p95_ms&quot;: 502.3,
+      &quot;chunks_per_wave&quot;: 1016.0,
+      &quot;device_reads_per_wave&quot;: 8.0,
+      &quot;draft_accept_pct&quot;: 41.53
+    },
+    &quot;B&quot;: {
+      &quot;waves&quot;: 8,
+      &quot;requests&quot;: 8,
+      &quot;output_tok_s&quot;: 184.48,
+      &quot;ttft_p50_ms&quot;: 190.0,
+      &quot;ttft_p95_ms&quot;: 299.4,
+      &quot;e2e_p95_ms&quot;: 475.3,
+      &quot;chunks_per_wave&quot;: 1016.0,
+      &quot;device_reads_per_wave&quot;: 8.0,
+      &quot;draft_accept_pct&quot;: 48.74
+    },
+    &quot;matched_output_tok_s_delta_pct&quot;: [
+      0.22,
+      25.2,
+      44.66,
+      23.33,
+      -24.41,
+      4.81,
+      40.7,
+      -1.75
+    ]
+  },
+  &quot;shared&quot;: {
+    &quot;A&quot;: {
+      &quot;waves&quot;: 8,
+      &quot;requests&quot;: 32,
+      &quot;output_tok_s&quot;: 297.69,
+      &quot;ttft_p50_ms&quot;: 560.5,
+      &quot;ttft_p95_ms&quot;: 809.7,
+      &quot;e2e_p95_ms&quot;: 967.9,
+      &quot;chunks_per_wave&quot;: 4064.0,
+      &quot;device_reads_per_wave&quot;: 32.0,
+      &quot;draft_accept_pct&quot;: 46.62
+    },
+    &quot;B&quot;: {
+      &quot;waves&quot;: 8,
+      &quot;requests&quot;: 32,
+      &quot;output_tok_s&quot;: 421.31,
+      &quot;ttft_p50_ms&quot;: 346.7,
+      &quot;ttft_p95_ms&quot;: 511.6,
+      &quot;e2e_p95_ms&quot;: 733.9,
+      &quot;chunks_per_wave&quot;: 1016.0,
+      &quot;device_reads_per_wave&quot;: 8.0,
+      &quot;draft_accept_pct&quot;: 47.57
+    },
+    &quot;matched_output_tok_s_delta_pct&quot;: [
+      34.46,
+      37.07,
+      39.02,
+      73.53,
+      37.02,
+      45.06,
+      39.73,
+      30.31
+    ]
+  },
+  &quot;mixed&quot;: {
+    &quot;A&quot;: {
+      &quot;waves&quot;: 8,
+      &quot;requests&quot;: 32,
+      &quot;output_tok_s&quot;: 310.9,
+      &quot;ttft_p50_ms&quot;: 532.9,
+      &quot;ttft_p95_ms&quot;: 644.2,
+      &quot;e2e_p95_ms&quot;: 842.1,
+      &quot;chunks_per_wave&quot;: 4064.0,
+      &quot;device_reads_per_wave&quot;: 32.0,
+      &quot;draft_accept_pct&quot;: 46.74
+    },
+    &quot;B&quot;: {
+      &quot;waves&quot;: 8,
+      &quot;requests&quot;: 32,
+      &quot;output_tok_s&quot;: 337.38,
+      &quot;ttft_p50_ms&quot;: 498.6,
+      &quot;ttft_p95_ms&quot;: 606.1,
+      &quot;e2e_p95_ms&quot;: 832.7,
+      &quot;chunks_per_wave&quot;: 3048.0,
+      &quot;device_reads_per_wave&quot;: 24.0,
+      &quot;draft_accept_pct&quot;: 52.34
+    },
+    &quot;matched_output_tok_s_delta_pct&quot;: [
+      2.55,
+      9.83,
+      7.88,
+      1.01,
+      14.01,
+      4.79,
+      19.78,
+      10.8
+    ]
+  },
+  &quot;distinct&quot;: {
+    &quot;A&quot;: {
+      &quot;waves&quot;: 8,
+      &quot;requests&quot;: 32,
+      &quot;output_tok_s&quot;: 298.14,
+      &quot;ttft_p50_ms&quot;: 542.6,
+      &quot;ttft_p95_ms&quot;: 732.1,
+      &quot;e2e_p95_ms&quot;: 934.2,
+      &quot;chunks_per_wave&quot;: 4064.0,
+      &quot;device_reads_per_wave&quot;: 32.0,
+      &quot;draft_accept_pct&quot;: 46.63
+    },
+    &quot;B&quot;: {
+      &quot;waves&quot;: 8,
+      &quot;requests&quot;: 32,
+      &quot;output_tok_s&quot;: 304.02,
+      &quot;ttft_p50_ms&quot;: 571.3,
+      &quot;ttft_p95_ms&quot;: 720.8,
+      &quot;e2e_p95_ms&quot;: 900.8,
+      &quot;chunks_per_wave&quot;: 4064.0,
+      &quot;device_reads_per_wave&quot;: 32.0,
+      &quot;draft_accept_pct&quot;: 50.39
+    },
+    &quot;matched_output_tok_s_delta_pct&quot;: [
+      -6.68,
+      10.79,
+      -4.86,
+      -1.41,
+      -0.53,
+      20.07,
+      -2.54,
+      2.68
+    ]
+  },
+  &quot;shared16&quot;: {
+    &quot;A&quot;: {
+      &quot;waves&quot;: 8,
+      &quot;requests&quot;: 128,
+      &quot;output_tok_s&quot;: 430.19,
+      &quot;ttft_p50_ms&quot;: 1371.0,
+      &quot;ttft_p95_ms&quot;: 2290.8,
+      &quot;e2e_p95_ms&quot;: 2531.6,
+      &quot;chunks_per_wave&quot;: 14859.0,
+      &quot;device_reads_per_wave&quot;: 117.0,
+      &quot;draft_accept_pct&quot;: 43.48
+    },
+    &quot;B&quot;: {
+      &quot;waves&quot;: 8,
+      &quot;requests&quot;: 128,
+      &quot;output_tok_s&quot;: 993.53,
+      &quot;ttft_p50_ms&quot;: 590.6,
+      &quot;ttft_p95_ms&quot;: 617.8,
+      &quot;e2e_p95_ms&quot;: 1030.1,
+      &quot;chunks_per_wave&quot;: 1016.0,
+      &quot;device_reads_per_wave&quot;: 8.0,
+      &quot;draft_accept_pct&quot;: 40.36
+    },
+    &quot;matched_output_tok_s_delta_pct&quot;: [
+      136.14,
+      153.56,
+      137.2,
+      139.6,
+      149.47,
+      34.79,
+      138.7,
+      160.28
+    ]
+  },
+  &quot;mixed16&quot;: {
+    &quot;A&quot;: {
+      &quot;waves&quot;: 8,
+      &quot;requests&quot;: 128,
+      &quot;output_tok_s&quot;: 420.01,
+      &quot;ttft_p50_ms&quot;: 1508.9,
+      &quot;ttft_p95_ms&quot;: 2242.7,
+      &quot;e2e_p95_ms&quot;: 2524.0,
+      &quot;chunks_per_wave&quot;: 15621.0,
+      &quot;device_reads_per_wave&quot;: 123.0,
+      &quot;draft_accept_pct&quot;: 44.89
+    },
+    &quot;B&quot;: {
+      &quot;waves&quot;: 8,
+      &quot;requests&quot;: 128,
+      &quot;output_tok_s&quot;: 624.0,
+      &quot;ttft_p50_ms&quot;: 916.5,
+      &quot;ttft_p95_ms&quot;: 1676.8,
+      &quot;e2e_p95_ms&quot;: 2054.3,
+      &quot;chunks_per_wave&quot;: 6350.0,
+      &quot;device_reads_per_wave&quot;: 50.0,
+      &quot;draft_accept_pct&quot;: 41.93
+    },
+    &quot;matched_output_tok_s_delta_pct&quot;: [
+      65.48,
+      71.48,
+      86.41,
+      43.35,
+      2.86,
+      76.41,
+      57.34,
+      23.83
+    ]
+  },
+  &quot;hot&quot;: {
+    &quot;A&quot;: {
+      &quot;waves&quot;: 2,
+      &quot;requests&quot;: 8,
+      &quot;output_tok_s&quot;: 521.88,
+      &quot;ttft_p50_ms&quot;: 225.7,
+      &quot;ttft_p95_ms&quot;: 263.6,
+      &quot;e2e_p95_ms&quot;: 507.5,
+      &quot;chunks_per_wave&quot;: 0.0,
+      &quot;device_reads_per_wave&quot;: 0.0,
+      &quot;draft_accept_pct&quot;: 42.93
+    },
+    &quot;B&quot;: {
+      &quot;waves&quot;: 2,
+      &quot;requests&quot;: 8,
+      &quot;output_tok_s&quot;: 571.88,
+      &quot;ttft_p50_ms&quot;: 193.3,
+      &quot;ttft_p95_ms&quot;: 217.1,
+      &quot;e2e_p95_ms&quot;: 448.7,
+      &quot;chunks_per_wave&quot;: 0.0,
+      &quot;device_reads_per_wave&quot;: 0.0,
+      &quot;draft_accept_pct&quot;: 46.08
+    },
+    &quot;matched_output_tok_s_delta_pct&quot;: [
+      6.03,
+      13.11
+    ]
+  },
+  &quot;cold&quot;: {
+    &quot;A&quot;: {
+      &quot;waves&quot;: 8,
+      &quot;requests&quot;: 32,
+      &quot;output_tok_s&quot;: 195.69,
+      &quot;ttft_p50_ms&quot;: 1034.5,
+      &quot;ttft_p95_ms&quot;: 1102.0,
+      &quot;e2e_p95_ms&quot;: 1333.6,
+      &quot;chunks_per_wave&quot;: 0.0,
+      &quot;device_reads_per_wave&quot;: 0.0,
+      &quot;draft_accept_pct&quot;: 47.69
+    },
+    &quot;B&quot;: {
+      &quot;waves&quot;: 8,
+      &quot;requests&quot;: 32,
+      &quot;output_tok_s&quot;: 193.39,
+      &quot;ttft_p50_ms&quot;: 1069.5,
+      &quot;ttft_p95_ms&quot;: 1097.0,
+      &quot;e2e_p95_ms&quot;: 1331.9,
+      &quot;chunks_per_wave&quot;: 0.0,
+      &quot;device_reads_per_wave&quot;: 0.0,
+      &quot;draft_accept_pct&quot;: 44.96
+    },
+    &quot;matched_output_tok_s_delta_pct&quot;: [
+      -2.23,
+      -3.23,
+      -2.23,
+      -2.09,
+      -0.42,
+      1.05,
+      -0.67,
+      0.52
+    ]
+  }
+}</pre></details><p>With #6540 applied as a separate compatibility check, four combined connector and lock-cleanup suites also completed. <b>208 passed</b>.</p><details><summary>Reproduce on an isolated test endpoint</summary><p>The portable replay below generates its own token IDs. It illustrates the load pattern; the recorded test used a frozen tokenized fixture, two A/B orders, natural chat and cancellation controls. Use the same model, requests and runtime in each arm. The test endpoint must support local-only prefix-cache reset. It reads metrics from the MP service and caches from L1; run it on an otherwise idle instance.</p><pre>&quot;&quot;&quot;Replay synchronized, L1-warm / GPU-cold bursts on an isolated vLLM test service.&quot;&quot;&quot;
+from concurrent.futures import ThreadPoolExecutor
+from http.client import HTTPException
+from threading import Barrier
+from urllib.request import Request, urlopen
+import argparse
+import json
+import math
+import os
+import re
+import time
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(&quot;--api&quot;, required=True, help=&quot;vLLM base URL, without /v1&quot;)
+    parser.add_argument(&quot;--mp-metrics&quot;, required=True, help=&quot;LMCache metrics URL&quot;)
+    parser.add_argument(&quot;--model&quot;, required=True)
+    parser.add_argument(&quot;--concurrency&quot;, type=int, choices=[1, 4, 16], default=4)
+    parser.add_argument(&quot;--groups&quot;, type=int, default=1)
+    args = parser.parse_args()
+    if not 1 &lt;= args.groups &lt;= args.concurrency:
+        parser.error(&quot;--groups must be between 1 and --concurrency&quot;)
+    url = args.api.rstrip(&quot;/&quot;)
+    headers = {&quot;Content-Type&quot;: &quot;application/json&quot;}
+    if token := os.environ.get(&quot;VLLM_API_KEY&quot;):
+        headers[&quot;Authorization&quot;] = &quot;Bearer &quot; + token
+
+    def metrics(endpoint, authorize=False):
+        req = Request(endpoint, headers=headers if authorize else {})
+        with urlopen(req, timeout=10) as response:
+            lines = response.read().decode().splitlines()
+        series = {}
+        for line in lines:
+            m = re.fullmatch(r&quot;([\w:]+)(?:\{[^\n]*\})?\s+([\d.Ee+-]+)&quot;, line)
+            if m:
+                series[m[1]] = series.get(m[1], 0) + float(m[2])
+        return series
+
+    loaded = &quot;lmcache_mp_num_chunks_loaded_total&quot;
+    def drain():
+        deadline = time.monotonic() + 120
+        streak = 0
+        while time.monotonic() &lt; deadline:
+            v = metrics(url + &quot;/metrics&quot;, True)
+            m = metrics(args.mp_metrics)
+            quiet = (v[&quot;vllm:num_requests_running&quot;] == v[&quot;vllm:num_requests_waiting&quot;] == 0
+                     and m[&quot;lmcache_mp_num_submitted_stores_total&quot;] == m[&quot;lmcache_mp_num_finished_stores_total&quot;]
+                     and m[&quot;lmcache_mp_num_submitted_retrieves_total&quot;] == m[&quot;lmcache_mp_num_finished_retrieves_total&quot;])
+            streak = streak + 1 if quiet else 0
+            if streak &gt;= 2:
+                return m[loaded]
+            time.sleep(0.15)
+        raise TimeoutError(&quot;engine or cache did not drain&quot;)
+
+    def wave():
+        starts = []
+        gate = Barrier(args.concurrency, action=lambda: starts.append(time.monotonic()))
+        def one(index):
+            prompt = [1200 + i % 7000 for i in range(32768)]
+            prompt[0] = 9000 + index % args.groups
+            prompt[-1] = 9100 + index
+            body = dict(model=args.model, prompt=prompt, max_tokens=64, min_tokens=64,
+                        ignore_eos=True, temperature=0, seed=42, stream=True,
+                        stream_options={&quot;include_usage&quot;: True})
+            req = Request(url + &quot;/v1/completions&quot;, json.dumps(body).encode(), headers)
+            gate.wait(timeout=20)
+            first = None
+            count = None
+            with urlopen(req, timeout=120) as response:
+                for line in response:
+                    if not line.startswith(b&quot;data: &quot;):
+                        continue
+                    raw = line[6:].strip()
+                    if raw == b&quot;[DONE]&quot;:
+                        break
+                    event = json.loads(raw)
+                    for choice in event.get(&quot;choices&quot;, []):
+                        if choice.get(&quot;text&quot;) and first is None:
+                            first = time.monotonic()
+                    if event.get(&quot;usage&quot;):
+                        count = event[&quot;usage&quot;][&quot;completion_tokens&quot;]
+            if first is None or count != 64:
+                raise HTTPException(&quot;expected nonempty generation and 64 output tokens&quot;)
+            return first, time.monotonic()
+        with ThreadPoolExecutor(args.concurrency) as pool:
+            results = list(pool.map(one, range(args.concurrency)))
+        latencies = sorted(1000 * (first - starts[0]) for first, _ in results)
+        duration = max(end for _, end in results) - starts[0]
+        return duration, latencies
+
+    wave()
+    drain()
+    times, ttfts, chunks = [], [], []
+    for _ in range(4):
+        reset = Request(url + &quot;/reset_prefix_cache?reset_running_requests=false&amp;reset_external=false&quot;, b&quot;{}&quot;, headers)
+        with urlopen(reset, timeout=20) as response:
+            assert json.load(response)[&quot;success&quot;]
+        before = drain()
+        duration, latencies = wave()
+        times.append(duration)
+        ttfts.extend(latencies)
+        chunks.append(drain() - before)
+    print(json.dumps(dict(output_tokens_s=4 * args.concurrency * 64 / sum(times),
+                          ttft_p95_ms=sorted(ttfts)[math.ceil(.95 * len(ttfts)) - 1],
+                          loaded_chunks_per_wave=chunks), indent=2))
+
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</pre></details></article><article lang='zh-CN'><h1>复用并发请求的 MP 前缀</h1><p>多个请求可以同时命中外部前缀缓存，并各自发起完整回读。四个 32K 请求同时到达、GPU 前缀已清空，是本文展示的最小服务端并发复现。</p><p class='revision'>LMCache dev f5f5f3e431 · 候选 c6109029e780 · vLLM main b3b07b1466</p><figure data-switch><div class='figure-head'><h3>四条请求同时到达并命中同一外部前缀</h3><fieldset data-controls><label><input type='radio' name='layout-zh-CN' value='off' checked>0 ms</label><label><input type='radio' name='layout-zh-CN' value='on' >500 ms</label></fieldset></div><div class='track' data-view='off'><span><small>R1</small><b>[1,2]</b></span><span><small>R2</small><b>[3,4]</b></span><span><small>R3</small><b>[5,6]</b></span><span><small>R4</small><b>[7,8]</b></span></div><div class='track' data-view='on'><span><small>R1</small><b>[1,2]</b></span><span><small>R2</small><b>[1,2]</b></span><span><small>R3</small><b>[1,2]</b></span><span><small>R4</small><b>[1,2]</b></span></div><figcaption>对同一组请求，原调度器分配了四对物理块。候选等待首份发布，四个请求在真实调度器中拿到同一对块。</figcaption></figure><figure><div class='figure-head'><h3>何时可以安全复用</h3></div><div class='track'><span>相同链式哈希、盐和标签</span><span>首个请求查询及回读</span><span>vLLM 发布可读 GPU 块</span><span>其余请求重新检查 GPU 命中</span></div><figcaption>等待发生在后续请求联系 MP 之前。哪些 GPU 块可复用，仍由 vLLM 的正常分配流程决定。</figcaption></figure><figure><div class='figure-head'><h3>16 并发时实际回读的 chunk</h3></div><div class='barrow'><span>0 ms</span><div><i style='width:100.0%'></i></div><b>14,859</b></div><div class='barrow'><span>500 ms</span><div><i style='width:6.8%'></i></div><b>1,016</b></div><figcaption>每个请求输入 32,768 token，按每波汇总八个 TP rank 的 MP 计数。对照表还列出了不同前缀和冷缺失。</figcaption></figure><h2>审核调度条件</h2><ol><li>先看启用条件。用最后一个 prompt token 之前的完整外部 chunk 得到边界，再用引擎解析出的哈希块大小定位链式哈希。长度相同仍须核对 token 历史、缓存盐和匹配标签。 <a href='https://github.com/positive666/LMCache/blob/c6109029e78014fc1c61debbfd17a0142f3eb2e7/lmcache/integration/vllm/lmcache_mp_connector.py#L2359'>_wait_before_lookup</a></li><li>首个请求记录所属前缀和绝对截止时间。后续匹配请求在发出 MP LOOKUP 前返回 (None, False)。等待者没有传输和读锁，取消沿用正常清理。GPU 前缀命中覆盖边界后立即放行。 <a href='https://github.com/positive666/LMCache/blob/c6109029e78014fc1c61debbfd17a0142f3eb2e7/lmcache/integration/vllm/lmcache_mp_connector.py#L1450'>get_num_new_matched_tokens</a></li><li>命中短于边界或首次缺失会撤销标记；首个请求取消、回读失败和被抢占也会撤销。等待者始终对应首次尝试，新一批请求不能重启计时。提前预取、缺少引擎哈希或关闭选项时均走原路径。 <a href='https://github.com/positive666/LMCache/blob/c6109029e78014fc1c61debbfd17a0142f3eb2e7/lmcache/integration/vllm/lmcache_mp_connector.py#L2404'>_forget_prefix_restore</a></li></ol><h2>证据与对照</h2><p>实机为 8×H20、DeepSeek-V4.1-Flash、TP8/EP、自适应 DSpark5、32 GiB MP CPU L1、每 chunk 256 token。四次重启按 A/B/B/A 排列，同一镜像和代码仅切换 0/500 ms。回读测试等 MP 完成后只清 GPU 前缀。每种形状每次重启重复四波，GPU 热命中对照一波。吞吐按总输出量除以各波耗时之和；P95 从同时放行算到收到首段内容。</p><div class='scroll'><table><thead><tr><th>请求场景</th><th>每波回读 chunk（TP 合计）</th><th>P95 首 token（ms）</th><th>端到端输出 token/s</th><th>吞吐变化</th></tr></thead><tbody><tr><td>C1 单请求</td><td>1,016 → 1,016</td><td>341 → 299</td><td>164.6 → 184.5</td><td>+12.1%</td></tr><tr><td>C4 同一前缀</td><td>4,064 → 1,016</td><td>810 → 512</td><td>297.7 → 421.3</td><td>+41.5%</td></tr><tr><td>C4 三种前缀</td><td>4,064 → 3,048</td><td>644 → 606</td><td>310.9 → 337.4</td><td>+8.5%</td></tr><tr><td>C4 全不同</td><td>4,064 → 4,064</td><td>732 → 721</td><td>298.1 → 304.0</td><td>+2.0%</td></tr><tr><td>C16 同一前缀</td><td>14,859 → 1,016</td><td>2,291 → 618</td><td>430.2 → 993.5</td><td>+130.9%</td></tr><tr><td>C16 四种前缀</td><td>15,621 → 6,350</td><td>2,243 → 1,677</td><td>420.0 → 624.0</td><td>+48.6%</td></tr><tr><td>C4 GPU 已命中</td><td>0 → 0</td><td>264 → 217</td><td>521.9 → 571.9</td><td>+9.6%</td></tr><tr><td>C4 首次冷缺失</td><td>0 → 0</td><td>1,102 → 1,097</td><td>195.7 → 193.4</td><td>-1.2%</td></tr></tbody></table></div><p>两组连接器回归 143 项通过。覆盖开关、SWA 完整命中的边界、首个请求取消、失败回读、超时和命名空间隔离。专门用例验证等待者入场前没有 LOOKUP 或 FREE、冷缺失与短命中及时放行，以及提前预取的原始行为。 <a href='https://github.com/positive666/LMCache/blob/c6109029e78014fc1c61debbfd17a0142f3eb2e7/tests/v1/test_mp_connector_kv_roles.py#L274'>回归用例</a></p><pre>uv run --no-sync --python 3.12 python -m pytest -q tests/v1/test_mp_connector_kv_roles.py tests/v1/test_mp_connector_unfull_chunk.py</pre><h2>缓存标签与模块依赖</h2><p>连接器和存储端共用 common 包中的纯函数。存储端继续返回有序不可变映射，连接器把标签排序后作为本地分组键的一部分。原有服务端导入路径、保留标签名和错误处理语义均已核对。</p><p><a href='https://github.com/positive666/LMCache/blob/c6109029e78014fc1c61debbfd17a0142f3eb2e7/lmcache/v1/common/request_tags.py#L25'>extract_request_tags</a> · <a href='https://github.com/positive666/LMCache/blob/c6109029e78014fc1c61debbfd17a0142f3eb2e7/lmcache/v1/distributed/api.py#L199'>get_request_tags</a></p><p>Linux 验收通过仓库内 165 项及补充的 16 项时序用例，覆盖模块依赖、身份标签和连接器；402 组输入的差分检查核对标签顺序、不可变类型、哈希及异常。GPU 对照在固定交付运行时叠加相同的等待逻辑。</p><h2>兼容性与适用边界</h2><p>上游源码对照使用真实调度器与物理块分配器，外部 I/O 由测试替身模拟；端到端数据使用同一下游镜像和真实 MP/CUDA。冷流量占比和共享前缀较短时需分别评估。遇到外部传输延迟，等待者仍可能付出配置的等待时间和下一次调度的延迟。</p><p>vLLM 原生 CPU offload 已有相近等待机制。本改动仅作用于 LMCache MP 的入场，沿用原有所有权和传输。完成后合批、单笔传输裁剪、通用中止后还锁分别处理不同阶段。 <a href='https://github.com/vllm-project/vllm/pull/29087'>vLLM #29087</a> · <a href='https://github.com/vllm-project/vllm/pull/57418'>vLLM #57418</a> · <a href='https://github.com/LMCache/LMCache/pull/6164'>LMCache #6164</a> · <a href='https://github.com/LMCache/LMCache/pull/6474'>LMCache #6474</a> · <a href='https://github.com/LMCache/LMCache/pull/6633'>LMCache #6633</a> · <a href='https://github.com/LMCache/LMCache/pull/6540'>LMCache #6540</a></p><p>固定合成输入的逐请求输出文本哈希，跨开关两轮分别有 51/196、44/196 相同；基线自身重复为 50/196，候选自身重复为 58/196。自适应投机与批调度均开启。自然语言验证覆盖长文标记回收，尚无通用准确率评测。</p><details><summary>各组与配对波次的汇总指标</summary><pre>{
+  &quot;single&quot;: {
+    &quot;A&quot;: {
+      &quot;waves&quot;: 8,
+      &quot;requests&quot;: 8,
+      &quot;output_tok_s&quot;: 164.64,
+      &quot;ttft_p50_ms&quot;: 191.4,
+      &quot;ttft_p95_ms&quot;: 341.4,
+      &quot;e2e_p95_ms&quot;: 502.3,
+      &quot;chunks_per_wave&quot;: 1016.0,
+      &quot;device_reads_per_wave&quot;: 8.0,
+      &quot;draft_accept_pct&quot;: 41.53
+    },
+    &quot;B&quot;: {
+      &quot;waves&quot;: 8,
+      &quot;requests&quot;: 8,
+      &quot;output_tok_s&quot;: 184.48,
+      &quot;ttft_p50_ms&quot;: 190.0,
+      &quot;ttft_p95_ms&quot;: 299.4,
+      &quot;e2e_p95_ms&quot;: 475.3,
+      &quot;chunks_per_wave&quot;: 1016.0,
+      &quot;device_reads_per_wave&quot;: 8.0,
+      &quot;draft_accept_pct&quot;: 48.74
+    },
+    &quot;matched_output_tok_s_delta_pct&quot;: [
+      0.22,
+      25.2,
+      44.66,
+      23.33,
+      -24.41,
+      4.81,
+      40.7,
+      -1.75
+    ]
+  },
+  &quot;shared&quot;: {
+    &quot;A&quot;: {
+      &quot;waves&quot;: 8,
+      &quot;requests&quot;: 32,
+      &quot;output_tok_s&quot;: 297.69,
+      &quot;ttft_p50_ms&quot;: 560.5,
+      &quot;ttft_p95_ms&quot;: 809.7,
+      &quot;e2e_p95_ms&quot;: 967.9,
+      &quot;chunks_per_wave&quot;: 4064.0,
+      &quot;device_reads_per_wave&quot;: 32.0,
+      &quot;draft_accept_pct&quot;: 46.62
+    },
+    &quot;B&quot;: {
+      &quot;waves&quot;: 8,
+      &quot;requests&quot;: 32,
+      &quot;output_tok_s&quot;: 421.31,
+      &quot;ttft_p50_ms&quot;: 346.7,
+      &quot;ttft_p95_ms&quot;: 511.6,
+      &quot;e2e_p95_ms&quot;: 733.9,
+      &quot;chunks_per_wave&quot;: 1016.0,
+      &quot;device_reads_per_wave&quot;: 8.0,
+      &quot;draft_accept_pct&quot;: 47.57
+    },
+    &quot;matched_output_tok_s_delta_pct&quot;: [
+      34.46,
+      37.07,
+      39.02,
+      73.53,
+      37.02,
+      45.06,
+      39.73,
+      30.31
+    ]
+  },
+  &quot;mixed&quot;: {
+    &quot;A&quot;: {
+      &quot;waves&quot;: 8,
+      &quot;requests&quot;: 32,
+      &quot;output_tok_s&quot;: 310.9,
+      &quot;ttft_p50_ms&quot;: 532.9,
+      &quot;ttft_p95_ms&quot;: 644.2,
+      &quot;e2e_p95_ms&quot;: 842.1,
+      &quot;chunks_per_wave&quot;: 4064.0,
+      &quot;device_reads_per_wave&quot;: 32.0,
+      &quot;draft_accept_pct&quot;: 46.74
+    },
+    &quot;B&quot;: {
+      &quot;waves&quot;: 8,
+      &quot;requests&quot;: 32,
+      &quot;output_tok_s&quot;: 337.38,
+      &quot;ttft_p50_ms&quot;: 498.6,
+      &quot;ttft_p95_ms&quot;: 606.1,
+      &quot;e2e_p95_ms&quot;: 832.7,
+      &quot;chunks_per_wave&quot;: 3048.0,
+      &quot;device_reads_per_wave&quot;: 24.0,
+      &quot;draft_accept_pct&quot;: 52.34
+    },
+    &quot;matched_output_tok_s_delta_pct&quot;: [
+      2.55,
+      9.83,
+      7.88,
+      1.01,
+      14.01,
+      4.79,
+      19.78,
+      10.8
+    ]
+  },
+  &quot;distinct&quot;: {
+    &quot;A&quot;: {
+      &quot;waves&quot;: 8,
+      &quot;requests&quot;: 32,
+      &quot;output_tok_s&quot;: 298.14,
+      &quot;ttft_p50_ms&quot;: 542.6,
+      &quot;ttft_p95_ms&quot;: 732.1,
+      &quot;e2e_p95_ms&quot;: 934.2,
+      &quot;chunks_per_wave&quot;: 4064.0,
+      &quot;device_reads_per_wave&quot;: 32.0,
+      &quot;draft_accept_pct&quot;: 46.63
+    },
+    &quot;B&quot;: {
+      &quot;waves&quot;: 8,
+      &quot;requests&quot;: 32,
+      &quot;output_tok_s&quot;: 304.02,
+      &quot;ttft_p50_ms&quot;: 571.3,
+      &quot;ttft_p95_ms&quot;: 720.8,
+      &quot;e2e_p95_ms&quot;: 900.8,
+      &quot;chunks_per_wave&quot;: 4064.0,
+      &quot;device_reads_per_wave&quot;: 32.0,
+      &quot;draft_accept_pct&quot;: 50.39
+    },
+    &quot;matched_output_tok_s_delta_pct&quot;: [
+      -6.68,
+      10.79,
+      -4.86,
+      -1.41,
+      -0.53,
+      20.07,
+      -2.54,
+      2.68
+    ]
+  },
+  &quot;shared16&quot;: {
+    &quot;A&quot;: {
+      &quot;waves&quot;: 8,
+      &quot;requests&quot;: 128,
+      &quot;output_tok_s&quot;: 430.19,
+      &quot;ttft_p50_ms&quot;: 1371.0,
+      &quot;ttft_p95_ms&quot;: 2290.8,
+      &quot;e2e_p95_ms&quot;: 2531.6,
+      &quot;chunks_per_wave&quot;: 14859.0,
+      &quot;device_reads_per_wave&quot;: 117.0,
+      &quot;draft_accept_pct&quot;: 43.48
+    },
+    &quot;B&quot;: {
+      &quot;waves&quot;: 8,
+      &quot;requests&quot;: 128,
+      &quot;output_tok_s&quot;: 993.53,
+      &quot;ttft_p50_ms&quot;: 590.6,
+      &quot;ttft_p95_ms&quot;: 617.8,
+      &quot;e2e_p95_ms&quot;: 1030.1,
+      &quot;chunks_per_wave&quot;: 1016.0,
+      &quot;device_reads_per_wave&quot;: 8.0,
+      &quot;draft_accept_pct&quot;: 40.36
+    },
+    &quot;matched_output_tok_s_delta_pct&quot;: [
+      136.14,
+      153.56,
+      137.2,
+      139.6,
+      149.47,
+      34.79,
+      138.7,
+      160.28
+    ]
+  },
+  &quot;mixed16&quot;: {
+    &quot;A&quot;: {
+      &quot;waves&quot;: 8,
+      &quot;requests&quot;: 128,
+      &quot;output_tok_s&quot;: 420.01,
+      &quot;ttft_p50_ms&quot;: 1508.9,
+      &quot;ttft_p95_ms&quot;: 2242.7,
+      &quot;e2e_p95_ms&quot;: 2524.0,
+      &quot;chunks_per_wave&quot;: 15621.0,
+      &quot;device_reads_per_wave&quot;: 123.0,
+      &quot;draft_accept_pct&quot;: 44.89
+    },
+    &quot;B&quot;: {
+      &quot;waves&quot;: 8,
+      &quot;requests&quot;: 128,
+      &quot;output_tok_s&quot;: 624.0,
+      &quot;ttft_p50_ms&quot;: 916.5,
+      &quot;ttft_p95_ms&quot;: 1676.8,
+      &quot;e2e_p95_ms&quot;: 2054.3,
+      &quot;chunks_per_wave&quot;: 6350.0,
+      &quot;device_reads_per_wave&quot;: 50.0,
+      &quot;draft_accept_pct&quot;: 41.93
+    },
+    &quot;matched_output_tok_s_delta_pct&quot;: [
+      65.48,
+      71.48,
+      86.41,
+      43.35,
+      2.86,
+      76.41,
+      57.34,
+      23.83
+    ]
+  },
+  &quot;hot&quot;: {
+    &quot;A&quot;: {
+      &quot;waves&quot;: 2,
+      &quot;requests&quot;: 8,
+      &quot;output_tok_s&quot;: 521.88,
+      &quot;ttft_p50_ms&quot;: 225.7,
+      &quot;ttft_p95_ms&quot;: 263.6,
+      &quot;e2e_p95_ms&quot;: 507.5,
+      &quot;chunks_per_wave&quot;: 0.0,
+      &quot;device_reads_per_wave&quot;: 0.0,
+      &quot;draft_accept_pct&quot;: 42.93
+    },
+    &quot;B&quot;: {
+      &quot;waves&quot;: 2,
+      &quot;requests&quot;: 8,
+      &quot;output_tok_s&quot;: 571.88,
+      &quot;ttft_p50_ms&quot;: 193.3,
+      &quot;ttft_p95_ms&quot;: 217.1,
+      &quot;e2e_p95_ms&quot;: 448.7,
+      &quot;chunks_per_wave&quot;: 0.0,
+      &quot;device_reads_per_wave&quot;: 0.0,
+      &quot;draft_accept_pct&quot;: 46.08
+    },
+    &quot;matched_output_tok_s_delta_pct&quot;: [
+      6.03,
+      13.11
+    ]
+  },
+  &quot;cold&quot;: {
+    &quot;A&quot;: {
+      &quot;waves&quot;: 8,
+      &quot;requests&quot;: 32,
+      &quot;output_tok_s&quot;: 195.69,
+      &quot;ttft_p50_ms&quot;: 1034.5,
+      &quot;ttft_p95_ms&quot;: 1102.0,
+      &quot;e2e_p95_ms&quot;: 1333.6,
+      &quot;chunks_per_wave&quot;: 0.0,
+      &quot;device_reads_per_wave&quot;: 0.0,
+      &quot;draft_accept_pct&quot;: 47.69
+    },
+    &quot;B&quot;: {
+      &quot;waves&quot;: 8,
+      &quot;requests&quot;: 32,
+      &quot;output_tok_s&quot;: 193.39,
+      &quot;ttft_p50_ms&quot;: 1069.5,
+      &quot;ttft_p95_ms&quot;: 1097.0,
+      &quot;e2e_p95_ms&quot;: 1331.9,
+      &quot;chunks_per_wave&quot;: 0.0,
+      &quot;device_reads_per_wave&quot;: 0.0,
+      &quot;draft_accept_pct&quot;: 44.96
+    },
+    &quot;matched_output_tok_s_delta_pct&quot;: [
+      -2.23,
+      -3.23,
+      -2.23,
+      -2.09,
+      -0.42,
+      1.05,
+      -0.67,
+      0.52
+    ]
+  }
+}</pre></details><p>独立进行的 #6540 叠加兼容测试覆盖四组连接器和还锁用例。 <b>208 passed</b>.</p><details><summary>在隔离测试端点复现</summary><p>下方标准库脚本自行生成 token ID，可复现负载形状。正式数字使用冻结的分词输入及正反顺序，并包含自然语言和取消对照。两组须使用相同模型、请求和运行环境。应使用空闲测试端点，启用只清 GPU 前缀的接口，并提供 MP 指标端点。</p><pre>&quot;&quot;&quot;Replay synchronized, L1-warm / GPU-cold bursts on an isolated vLLM test service.&quot;&quot;&quot;
+from concurrent.futures import ThreadPoolExecutor
+from http.client import HTTPException
+from threading import Barrier
+from urllib.request import Request, urlopen
+import argparse
+import json
+import math
+import os
+import re
+import time
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(&quot;--api&quot;, required=True, help=&quot;vLLM base URL, without /v1&quot;)
+    parser.add_argument(&quot;--mp-metrics&quot;, required=True, help=&quot;LMCache metrics URL&quot;)
+    parser.add_argument(&quot;--model&quot;, required=True)
+    parser.add_argument(&quot;--concurrency&quot;, type=int, choices=[1, 4, 16], default=4)
+    parser.add_argument(&quot;--groups&quot;, type=int, default=1)
+    args = parser.parse_args()
+    if not 1 &lt;= args.groups &lt;= args.concurrency:
+        parser.error(&quot;--groups must be between 1 and --concurrency&quot;)
+    url = args.api.rstrip(&quot;/&quot;)
+    headers = {&quot;Content-Type&quot;: &quot;application/json&quot;}
+    if token := os.environ.get(&quot;VLLM_API_KEY&quot;):
+        headers[&quot;Authorization&quot;] = &quot;Bearer &quot; + token
+
+    def metrics(endpoint, authorize=False):
+        req = Request(endpoint, headers=headers if authorize else {})
+        with urlopen(req, timeout=10) as response:
+            lines = response.read().decode().splitlines()
+        series = {}
+        for line in lines:
+            m = re.fullmatch(r&quot;([\w:]+)(?:\{[^\n]*\})?\s+([\d.Ee+-]+)&quot;, line)
+            if m:
+                series[m[1]] = series.get(m[1], 0) + float(m[2])
+        return series
+
+    loaded = &quot;lmcache_mp_num_chunks_loaded_total&quot;
+    def drain():
+        deadline = time.monotonic() + 120
+        streak = 0
+        while time.monotonic() &lt; deadline:
+            v = metrics(url + &quot;/metrics&quot;, True)
+            m = metrics(args.mp_metrics)
+            quiet = (v[&quot;vllm:num_requests_running&quot;] == v[&quot;vllm:num_requests_waiting&quot;] == 0
+                     and m[&quot;lmcache_mp_num_submitted_stores_total&quot;] == m[&quot;lmcache_mp_num_finished_stores_total&quot;]
+                     and m[&quot;lmcache_mp_num_submitted_retrieves_total&quot;] == m[&quot;lmcache_mp_num_finished_retrieves_total&quot;])
+            streak = streak + 1 if quiet else 0
+            if streak &gt;= 2:
+                return m[loaded]
+            time.sleep(0.15)
+        raise TimeoutError(&quot;engine or cache did not drain&quot;)
+
+    def wave():
+        starts = []
+        gate = Barrier(args.concurrency, action=lambda: starts.append(time.monotonic()))
+        def one(index):
+            prompt = [1200 + i % 7000 for i in range(32768)]
+            prompt[0] = 9000 + index % args.groups
+            prompt[-1] = 9100 + index
+            body = dict(model=args.model, prompt=prompt, max_tokens=64, min_tokens=64,
+                        ignore_eos=True, temperature=0, seed=42, stream=True,
+                        stream_options={&quot;include_usage&quot;: True})
+            req = Request(url + &quot;/v1/completions&quot;, json.dumps(body).encode(), headers)
+            gate.wait(timeout=20)
+            first = None
+            count = None
+            with urlopen(req, timeout=120) as response:
+                for line in response:
+                    if not line.startswith(b&quot;data: &quot;):
+                        continue
+                    raw = line[6:].strip()
+                    if raw == b&quot;[DONE]&quot;:
+                        break
+                    event = json.loads(raw)
+                    for choice in event.get(&quot;choices&quot;, []):
+                        if choice.get(&quot;text&quot;) and first is None:
+                            first = time.monotonic()
+                    if event.get(&quot;usage&quot;):
+                        count = event[&quot;usage&quot;][&quot;completion_tokens&quot;]
+            if first is None or count != 64:
+                raise HTTPException(&quot;expected nonempty generation and 64 output tokens&quot;)
+            return first, time.monotonic()
+        with ThreadPoolExecutor(args.concurrency) as pool:
+            results = list(pool.map(one, range(args.concurrency)))
+        latencies = sorted(1000 * (first - starts[0]) for first, _ in results)
+        duration = max(end for _, end in results) - starts[0]
+        return duration, latencies
+
+    wave()
+    drain()
+    times, ttfts, chunks = [], [], []
+    for _ in range(4):
+        reset = Request(url + &quot;/reset_prefix_cache?reset_running_requests=false&amp;reset_external=false&quot;, b&quot;{}&quot;, headers)
+        with urlopen(reset, timeout=20) as response:
+            assert json.load(response)[&quot;success&quot;]
+        before = drain()
+        duration, latencies = wave()
+        times.append(duration)
+        ttfts.extend(latencies)
+        chunks.append(drain() - before)
+    print(json.dumps(dict(output_tokens_s=4 * args.concurrency * 64 / sum(times),
+                          ttft_p95_ms=sorted(ttfts)[math.ceil(.95 * len(ttfts)) - 1],
+                          loaded_chunks_per_wave=chunks), indent=2))
+
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</pre></details></article></main>
+  <script>
+    const languages = document.querySelector('.language');
+    function updateLanguage() {
+      const lang = languages.querySelector(':checked').value;
+      document.documentElement.lang = lang;
+      const title = document.querySelector('title');
+      document.title = lang === 'en' ? title.dataset.en : title.dataset.zh;
+    }
+    languages.addEventListener('change', updateLanguage);
+    updateLanguage();
+
+    for (const figure of document.querySelectorAll('[data-switch]')) {
+      const controls = figure.querySelector('[data-controls]');
+      function updateView() {
+        const state = controls.querySelector(':checked').value;
+        figure.dataset.state = state;
+        for (const panel of figure.querySelectorAll('[data-view]')) {
+          panel.hidden = panel.dataset.view !== state;
+        }
+      }
+      controls.addEventListener('change', updateView);
+      updateView();
+    }
+  </script>
+</body>
+</html>
