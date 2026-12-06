@@ -1,0 +1,76 @@
+vllm/v1/worker/gpu/warmup.py
+  s_0dd0c9f7973d90::t_0fec8eff90106e 35,216
+  s_0dd0c9f7973d90::t_9d3aa07e021b9a 131-142,156,806,849
+examples/features/speculative_decoding/jetspecpp_qwen38/pyproject.toml
+  s_be5959ad2b46eb::t_0b442744abb35c 1-16
+examples/features/speculative_decoding/jetspecpp_qwen38/vllm_jetspecpp/worker.py
+  s_e2527d8d839ebd::t_e9a2a8bd09c5f4 1-577
+examples/features/speculative_decoding/jetspecpp_qwen38/vllm_jetspecpp/config.py
+  s_e2527d8d839ebd::t_f51532561e93d4 1-112
+vllm/v1/worker/gpu/model_runner.py
+  s_0dd0c9f7973d90::t_0fec8eff90106e 24,211,335-353,2455-2464,2502,2540,2542-2572
+tests/v1/worker/test_gpu_warmup_blocks.py
+  s_0dd0c9f7973d90::t_235672d7abc578 20,323-327,329-343
+  s_0dd0c9f7973d90::t_8be60a36d5e726 23,328
+  s_0dd0c9f7973d90::t_7ca3d1d12e7fca 344-345
+examples/features/speculative_decoding/jetspecpp_qwen38/vllm_jetspecpp/batch_forecast.py
+  s_e23bf233a053a4::t_b1399177ae038c 1-244
+vllm/v1/worker/gpu/async_utils.py
+  s_0dd0c9f7973d90::t_1251697a8866ee 118-119,261-264
+examples/features/speculative_decoding/jetspecpp_qwen38/README.md
+  s_0dd0c9f7973d90::t_3add094d87662a 1-116
+vllm/v1/worker/gpu/spec_decode/speculator.py
+  s_e23bf233a053a4::t_4dad498b756222 5,87,137-156
+tests/v1/worker/test_gpu_model_runner_v2.py
+  s_b43d57a5124e4a::t_4ab600ded78451 43-44,52,664-694
+examples/features/speculative_decoding/jetspecpp_qwen38/vllm_jetspecpp/draft_runtime.py
+  s_e2527d8d839ebd::t_b7d498fd18cf67 1-684
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e8c17e7d95b2f804ae8a6e2be7ab5966746bb307",
+  "prompts": {},
+  "sessions": {
+    "s_0dd0c9f7973d90": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a0faf8-9cd7-7ec2-aa36-721e47a1014f",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": null
+    },
+    "s_b43d57a5124e4a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2448c-1623-7213-b54a-2d144e2a44e2",
+        "model": "unknown"
+      },
+      "human_author": "Cheng Rui <286040359@qq.com>"
+    },
+    "s_be5959ad2b46eb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2448c-74f3-7901-aa51-3893acdfef03",
+        "model": "unknown"
+      },
+      "human_author": "Cheng Rui <286040359@qq.com>"
+    },
+    "s_e23bf233a053a4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-93bb-7301-83fd-71de3efde148",
+        "model": "unknown"
+      },
+      "human_author": "Cheng Rui <286040359@qq.com>"
+    },
+    "s_e2527d8d839ebd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20c5e-94d4-70d3-98a2-ebf9aede3d04",
+        "model": "unknown"
+      },
+      "human_author": "Cheng Rui <286040359@qq.com>"
+    }
+  }
+}

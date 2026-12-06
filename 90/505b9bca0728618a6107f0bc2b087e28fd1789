@@ -1,0 +1,26 @@
+examples/features/speculative_decoding/jetspecpp_qwen38/vllm_jetspecpp/config.py
+  s_0dd0c9f7973d90::t_78c29f13c80347 8,10-11,39,57-59,81-85,89-111
+  s_0dd0c9f7973d90::t_bdf8df1fc4d9b8 86-88
+  s_0dd0c9f7973d90::t_e6e9b4a9c7d927 112
+examples/features/speculative_decoding/jetspecpp_qwen38/vllm_jetspecpp/worker.py
+  s_0dd0c9f7973d90::t_78c29f13c80347 124,126-128,131-133,174
+examples/features/speculative_decoding/jetspecpp_qwen38/README.md
+  s_0dd0c9f7973d90::t_78c29f13c80347 8-9,111-119
+  s_0dd0c9f7973d90::t_1cfb7da6193e5d 120
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "90505b9bca0728618a6107f0bc2b087e28fd1789",
+  "prompts": {},
+  "sessions": {
+    "s_0dd0c9f7973d90": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a0faf8-9cd7-7ec2-aa36-721e47a1014f",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Cheng Rui <286040359@qq.com>"
+    }
+  }
+}
