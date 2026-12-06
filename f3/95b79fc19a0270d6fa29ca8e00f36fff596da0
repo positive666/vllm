@@ -1,0 +1,41 @@
+examples/features/speculative_decoding/jetspecpp_qwen38/README.md
+  s_e2527d8d839ebd::t_85c54d13737c62 3-5,144-166
+examples/features/speculative_decoding/jetspecpp_qwen38/vllm_jetspecpp/config.py
+  s_e2527d8d839ebd::t_840dd8fac414e9 36,41-42,48-50,74-75,80-81,91-104
+examples/features/speculative_decoding/jetspecpp_qwen38/vllm_jetspecpp/draft_runtime.py
+  s_e2527d8d839ebd::t_c10a0f0455bd83 22,27-33,85-88,215,221-222,279-282,286,423-445,451,480-484,588-592,627-630,730,738
+examples/features/speculative_decoding/jetspecpp_qwen38/vllm_jetspecpp/native_forecast.py
+  s_e2527d8d839ebd::t_3a94550d38edef 1-326
+examples/features/speculative_decoding/jetspecpp_qwen38/vllm_jetspecpp/native_graph.py
+  s_e2527d8d839ebd::t_360f2ef4209425 1-648
+examples/features/speculative_decoding/jetspecpp_qwen38/vllm_jetspecpp/native_redraft.py
+  s_e2527d8d839ebd::t_8df57cc2ee6b2d 1-247
+examples/features/speculative_decoding/jetspecpp_qwen38/vllm_jetspecpp/target_tail.py
+  s_e2527d8d839ebd::t_cd38a2879fe2e0 1-305
+examples/features/speculative_decoding/jetspecpp_qwen38/vllm_jetspecpp/target_tail_consumer.py
+  s_e2527d8d839ebd::t_61d3eb38782369 1-169
+examples/features/speculative_decoding/jetspecpp_qwen38/vllm_jetspecpp/worker.py
+  s_e2527d8d839ebd::t_52bde6feb78acc 19-22,25,107,113,124,138-148,202-203,206-215,230,238-280,375,377-378,418-439,482-486,518,533,559-560,570,597-613,633,658-670,673-674,729-732
+tests/v1/worker/test_gpu_model_runner_v2.py
+  s_e2527d8d839ebd::t_9d8f0625107c8c 17,54-55,698-800
+vllm/v1/worker/gpu/model_runner.py
+  s_e2527d8d839ebd::t_bcb41cd1f904f9 189-192,2365-2384,2481-2482,2485
+vllm/v1/worker/gpu/spec_decode/speculator.py
+  s_e2527d8d839ebd::t_599b5aa53cbdde 6,74-82,97,160-174
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f395b79fc19a0270d6fa29ca8e00f36fff596da0",
+  "prompts": {},
+  "sessions": {
+    "s_e2527d8d839ebd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20c5e-94d4-70d3-98a2-ebf9aede3d04",
+        "model": "unknown"
+      },
+      "human_author": "Cheng Rui <286040359@qq.com>"
+    }
+  }
+}
