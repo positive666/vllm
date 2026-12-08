@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LMCache · CUDA VMM device selection</title>
+<style>
+*{box-sizing:border-box}html{color-scheme:light;background:#f8fafc;color:#162536;font:16px/1.6 system-ui,"Segoe UI","Microsoft YaHei",sans-serif}body{margin:0}main,nav{max-width:56rem;margin:auto;padding:1.3rem clamp(1rem,5vw,3.5rem)}nav{display:none;justify-content:flex-end;gap:.45rem;padding-bottom:0}.js nav{display:flex}button{font:inherit;border:1px solid #8599a7;background:white;color:#14334b;padding:.24rem .75rem;border-radius:5px;cursor:pointer}button[aria-pressed=true]{background:#164d57;color:white}button:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid #da7427;outline-offset:3px}h1{font-size:clamp(1.8rem,4.8vw,2.85rem);line-height:1.12;letter-spacing:-.035em;color:#123544;margin:.65em 0 .45em}h2{font-size:1.35rem;line-height:1.3;margin:0 0 .7rem}h3{font-size:1rem;margin:1.1rem 0 .3rem}.lead{font-size:1.07rem}section{padding:1.35rem 0;border-top:1px solid #cbd5dc;margin-top:1.3rem}p{margin:.5rem 0}.quiet{color:#435763}.pair{display:grid;grid-template-columns:1fr 1fr;gap:.75rem;margin:.75rem 0}.pair>div{border:1px solid #9daeb8;background:#fff;padding:.8rem 1rem;border-radius:6px}.pair>div+div{border-left:4px solid #277168}.pair b,strong{font-variant-numeric:tabular-nums}table{width:100%;border-collapse:collapse;table-layout:fixed;overflow-wrap:anywhere;font-size:.93rem}th,td{text-align:left;vertical-align:top;padding:.58rem .65rem;border-bottom:1px solid #cbd5dc}th{color:#173c48}thead{background:#e8eff2}table th:first-child{width:21%}tbody th{font-weight:650}tr:nth-child(even){background:#f0f4f6}.bars{display:grid;grid-template-columns:minmax(3.8rem,.6fr) 3fr 3.8rem;align-items:center;gap:.6rem;margin:.25rem 0}.bars strong{text-align:right}.scale{display:block;background:#e2e8ec;height:.72rem}.scale i{display:block;height:100%;background:#3a7078}.bars+.bars .scale i{background:#23695b}a{color:#075e71;text-underline-offset:.16em;overflow-wrap:anywhere}pre{padding:.8rem;background:#e9eff2;overflow-x:auto;border-radius:4px;font-size:.82rem;line-height:1.5}details{border:1px solid #b9c8ce;background:#fff;border-radius:5px;padding:.65rem .8rem}summary{cursor:pointer}article+article{margin-top:3rem}[hidden]{display:none!important}ul{padding-left:1.3rem}@media(max-width:500px){.pair{grid-template-columns:1fr}th,td{padding:.4rem .28rem}table{font-size:.87rem}.lead{font-size:1rem}article+article{margin-top:1rem}}@media print{html{background:white}nav{display:none!important}details>*,pre{white-space:pre-wrap}a{color:inherit}}
+</style></head><body><nav aria-label="Language / 语言"><button type="button" id="switch-en" aria-controls="doc-en">English</button><button type="button" id="switch-zh" aria-controls="doc-zh">中文</button></nav><main><article id="doc-en" lang="en"><h1>When a cold CUDA switch stalls registration heartbeats</h1><p class="lead">An LMCache MP worker imports a CUDA virtual-memory allocation exported on GPU 1. It enters from GPU 0. A cold device switch can take seconds, which also delays a Python worker answering PingRegistered for another, already registered, GPU.</p><section><h2>What changes while the receiver selects GPU 1</h2><p class="quiet">Second Python thread during the device switch</p><div class="pair"><div><b>Upstream · 7e3161c9</b><p>Could not acknowledge in the one-second window.</p></div><div><b>This patch · da1230b4</b><p>Acknowledged before the real CUDA call continued.</p></div></div><p class="quiet">The probe held cudaSetDevice at a bounded gate and waited for the other thread. Both versions restored GPU 0 after the injected fd error. This is a concurrency check, not an inference benchmark.</p></section><section><h2>Follow an uncached import</h2><table><thead><tr><th>Stage</th><th>Registering worker</th><th>Other Python workers</th></tr></thead><tbody><tr><th scope="row">Check mapping</th><td>Under the mapping lock, look up the export ID. An existing mapping takes the refcount path.</td><td>Cached imports bypass the new guard.</td></tr><tr><th scope="row">Select device</th><td>Keep PyTorch lazy initialization, then call c10::cuda::ExchangeDevice. The binding releases the GIL while this call runs.</td><td>Can execute Python while CUDA selects the import device.</td></tr><tr><th scope="row">Import or fail</th><td>Run the existing fd resolution and VMM mapping on the target device. The mapping lock still protects the table.</td><td>The guard applies to device selection and restoration, not the whole import.</td></tr><tr><th scope="row">Restore device</th><td>In finally, call c10::cuda::MaybeExchangeDevice(previous). Propagate an import error and leave the failed entry unpublished.</td><td>The restoration binding also releases the GIL.</td></tr></tbody></table><p><a href="https://github.com/positive666/LMCache/blob/da1230b4df9ccb062b7c9f4776542a93236b7d07/lmcache/v1/platform/devices/cuda/ipc_wrapper.py#L682">VmmCudaIPCWrapper.to_tensor()</a> · <a href="https://github.com/positive666/LMCache/blob/da1230b4df9ccb062b7c9f4776542a93236b7d07/csrc/cuda/pybind.cpp#L62">ExchangeDevice / MaybeExchangeDevice</a></p><h3>Why this is separate</h3><p>The storage IPC fix in #7254 preopens a PyTorch caching-allocator mapping. VMM imports select their device before opening the VMM handle, at a separate call site. Increasing the heartbeat deadline also leaves other Python work stalled for the duration of a cold switch. <a href="https://github.com/LMCache/LMCache/pull/7254">#7254</a></p></section><section><h2>Eight-GPU cold-start observation</h2><p class="quiet">Share of sampled PingRegistered calls taking over 10 seconds (axis 0–100%)</p><h3>Standard</h3><div class="bars"><span>Stock</span><span class="scale" aria-hidden="true"><i style="width:40%"></i></span><strong>6/15</strong></div><div class="bars"><span>Backport</span><span class="scale" aria-hidden="true"><i style="width:0%"></i></span><strong>0/34</strong></div><h3>Tracing enabled</h3><div class="bars"><span>Stock</span><span class="scale" aria-hidden="true"><i style="width:31.57894736842105%"></i></span><strong>6/19</strong></div><div class="bars"><span>Backport</span><span class="scale" aria-hidden="true"><i style="width:0%"></i></span><strong>0/40</strong></div><p class="quiet">Each fraction uses that run’s sample count. The 74 probes in the two patched runs all completed within one second. These are separate full-model tests of a backport on DeepSeek TP8. They do not determine the cause of earlier steady-state disconnects.</p></section><section><h2>Coverage and review order</h2><table><thead><tr><th>Review point</th><th>Evidence or remaining limit</th></tr></thead><tbody><tr><th scope="row">Native selection and restoration</th><td>The portable probe below fails on the upstream guard and passes on the patched guard. Verify the two GIL-release call guards around the same c10 primitives.</td></tr><tr><th scope="row">Error and fallback paths</th><td>A two-device test forces fd resolution to fail. It checks that the resolver sees the export device, the caller gets its initial device back, and the error propagates on the native and PyTorch paths.</td></tr><tr><th scope="row">Mapping lifetime and portability</th><td>Existing VMM tests cover fd delivery, reuse and release. On H20 the three suites had 55 passes and 6 skips: two ROCm-only tests, two IMEX-dependent tests, and two empty parity parameter sets. A missing native binding uses the existing PyTorch guard.</td></tr><tr><th scope="row">Scope</th><td>The patch does not change cache transport, heartbeat policy, or CUDA initialization cost. No production throughput claim follows from these measurements.</td></tr></tbody></table><h3>Run the three targeted suites</h3><pre><code>pytest -q -rs tests/v1/platform/devices/cuda/{test_vmm_ipc_wrapper,test_cuda_ipc_wrapper_serialization,test_cuda_ops_parity}.py</code></pre></section><section><h2>Reproduce the thread-progress check</h2><p>Use a Linux LMCache checkout built for CUDA 13, with two visible VMM-capable NVIDIA GPUs and the test dependencies installed. Copy the two sources below into a temporary directory. Run these commands from the checkout root, using its environment. Run once on the base and again on the patched revision. The base should report False and exit with an assertion; the patch should report True.</p><pre><code>probe_dir=/path/to/temporary/probe-directory
+cc -std=c11 -O2 -fPIC -shared "$probe_dir/vmm_switch_gate.c" -ldl -o "$probe_dir/vmm_switch_gate.so"
+LD_PRELOAD="$probe_dir/vmm_switch_gate.so" uv run --no-sync "$probe_dir/vmm_switch_probe.py"</code></pre><p>The gate delays only its first matching device switch and has a one-second deadline. The fd is deliberately never opened. This check exercises progress independently of how long a particular GPU takes to initialize.</p><details><summary>Portable probe sources</summary><h3>vmm_switch_gate.c</h3><pre><code>#define _GNU_SOURCE
+#include &lt;dlfcn.h&gt;
+#include &lt;stdatomic.h&gt;
+#include &lt;time.h&gt;
+
+static atomic_int armed = -1;
+static atomic_int entered;
+static atomic_int ack;
+static atomic_int timely = -1;
+
+static long long now_ms(void) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &amp;now);
+    return now.tv_sec * 1000LL + now.tv_nsec / 1000000;
+}
+
+static int wait_for(atomic_int *flag, int timeout_ms) {
+    const long long deadline = now_ms() + timeout_ms;
+    const struct timespec tick = {.tv_nsec = 1000000};
+    while (!atomic_load(flag) &amp;&amp; now_ms() &lt; deadline)
+        nanosleep(&amp;tick, NULL);
+    return atomic_load(flag);
+}
+
+void gate_arm(int device) { atomic_store(&amp;armed, device); }
+int gate_wait_for_switch(void) { return wait_for(&amp;entered, 7000); }
+void gate_ack(void) { atomic_store(&amp;ack, 1); }
+int gate_outcome(void) { return atomic_load(&amp;timely); }
+
+int cudaSetDevice(int device) {
+    int expected = device;
+    if (atomic_compare_exchange_strong(&amp;armed, &amp;expected, -1)) {
+        atomic_store(&amp;entered, 1);
+        atomic_store(&amp;timely, wait_for(&amp;ack, 1000));
+    }
+    int (*set_device)(int) = dlsym(RTLD_NEXT, "cudaSetDevice");
+    if (!set_device) {
+        void *runtime = dlopen("libcudart.so.13", RTLD_NOLOAD | RTLD_NOW);
+        if (runtime) set_device = dlsym(runtime, "cudaSetDevice");
+    }
+    return set_device ? set_device(device) : 999;
+}
+</code></pre><h3>vmm_switch_probe.py</h3><pre><code>"""Run from the root of an LMCache checkout on Linux with two CUDA GPUs."""
+import ctypes
+import importlib.util
+import os
+from pathlib import Path
+import threading
+
+import torch
+from lmcache.v1.platform.base.ipc_wrapper import DeviceIPCWrapper, set_fd_resolver
+from lmcache.v1.platform.devices.cuda.ipc_wrapper import VmmCudaIPCWrapper
+
+fixture_path = Path("tests/v1/platform/devices/cuda/test_vmm_ipc_wrapper.py")
+spec = importlib.util.spec_from_file_location("vmm_fixture", fixture_path)
+fixture = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(fixture)
+gate = ctypes.CDLL(os.environ["LD_PRELOAD"])
+torch.cuda.init()
+torch.cuda.set_device(0)
+pool = fixture._VmmPool(device_index=1)
+source = VmmCudaIPCWrapper(pool.tensor(0, 128))
+
+try:
+    received = DeviceIPCWrapper.Deserialize(DeviceIPCWrapper.Serialize(source))
+    def stop_at_resolver(_export_id):
+        assert torch.cuda.current_device() == 1
+        raise LookupError("probe reached fd resolver")
+    set_fd_resolver(stop_at_resolver)
+    assert received._get_device_index_from_uuid(received.device_uuid) == 1
+    torch.cuda.set_device(0)
+
+    def acknowledge():
+        if gate.gate_wait_for_switch():
+            gate.gate_ack()
+
+    other = threading.Thread(target=acknowledge)
+    other.start()
+    gate.gate_arm(1)
+    try:
+        received.to_tensor()
+    except LookupError as exc:
+        assert str(exc) == "probe reached fd resolver"
+    else:
+        raise AssertionError("expected the probe resolver")
+    other.join(8)
+    assert not other.is_alive()
+    assert torch.cuda.current_device() == 0
+    progress = gate.gate_outcome()
+    assert progress &gt;= 0, "cudaSetDevice was not intercepted"
+    print(f"Device restored. Python ran during the device switch: {bool(progress)}")
+    assert progress, "The second thread could not run inside the switch"
+finally:
+    set_fd_resolver(None)
+    source.close()
+    pool.close()
+</code></pre></details></section><section><h2>Pinned sources</h2><ul><li><a href="https://github.com/LMCache/LMCache/blob/7e3161c9c9e12d6546576188b1fb8c95447d3d0d/lmcache/v1/platform/devices/cuda/ipc_wrapper.py#L664">Base (7e3161c9)</a></li><li><a href="https://github.com/positive666/LMCache/blob/da1230b4df9ccb062b7c9f4776542a93236b7d07/lmcache/v1/platform/devices/cuda/ipc_wrapper.py#L132">Head (da1230b4)</a></li><li><a href="https://github.com/positive666/LMCache/blob/da1230b4df9ccb062b7c9f4776542a93236b7d07/csrc/cuda/pybind.cpp#L62">c10 / pybind</a></li><li><a href="https://github.com/positive666/LMCache/blob/da1230b4df9ccb062b7c9f4776542a93236b7d07/tests/v1/platform/devices/cuda/test_vmm_ipc_wrapper.py#L443">pytest</a></li><li><a href="https://github.com/positive666/LMCache/blob/da1230b4df9ccb062b7c9f4776542a93236b7d07/tests/v1/platform/devices/cuda/test_cuda_ops_parity.py#L223">Parity scope</a></li><li><a href="https://github.com/positive666/LMCache/blob/da1230b4df9ccb062b7c9f4776542a93236b7d07/docs/design/v1/platform/devices/cuda/vmm_cuda_ipc.md">VMM design</a></li><li><a href="https://github.com/positive666/LMCache/compare/7e3161c9c9e12d6546576188b1fb8c95447d3d0d...da1230b4df9ccb062b7c9f4776542a93236b7d07">Cumulative diff</a></li></ul></section></article>
+<article id="doc-zh" lang="zh-CN"><h1>CUDA 首次设备切换为何会拖慢注册心跳</h1><p class="lead">LMCache MP 的一个 worker 当前位于 GPU 0，需要导入 GPU 1 导出的 CUDA 虚拟内存分配。首次切换设备可能耗时数秒。此时，另一个 GPU 即使已经注册，负责响应其 PingRegistered 的 Python 线程也可能被阻塞。</p><section><h2>接收端切换至 GPU 1 时发生了什么</h2><p class="quiet">设备切换期间，第二个 Python 线程的表现</p><div class="pair"><div><b>上游版本 · 7e3161c9</b><p>一秒等待窗口内未能应答。</p></div><div><b>本次修订 · da1230b4</b><p>在 CUDA 调用继续前完成应答。</p></div></div><p class="quiet">探针让 cudaSetDevice 等待第二个线程，最多一秒。注入文件描述符解析错误后，两版都恢复至 GPU 0。该测试检查线程能否运行，未测量推理速度。</p></section><section><h2>一次尚未命中映射的导入</h2><table><thead><tr><th>阶段</th><th>注册 worker</th><th>其他 Python 线程</th></tr></thead><tbody><tr><th scope="row">查找映射</th><td>在映射锁内按导出 ID 查询；命中已有映射时增加引用计数。</td><td>已有映射直接复用，无需进入新设备上下文。</td></tr><tr><th scope="row">选择设备</th><td>保留 PyTorch 延迟初始化，调用 c10::cuda::ExchangeDevice。原生绑定在此调用期间释放 GIL。</td><td>CUDA 切换设备期间，可以继续执行 Python 代码。</td></tr><tr><th scope="row">导入或失败</th><td>在目标设备上沿用原有的文件描述符解析及 VMM 映射。映射表仍由同一把锁保护。</td><td>本次只调整设备进入与恢复两次调用的 GIL 范围。</td></tr><tr><th scope="row">恢复设备</th><td>在 finally 中调用 c10::cuda::MaybeExchangeDevice(previous)。导入异常照常抛出，失败映射不会写入表。</td><td>恢复设备的原生绑定也释放 GIL。</td></tr></tbody></table><p><a href="https://github.com/positive666/LMCache/blob/da1230b4df9ccb062b7c9f4776542a93236b7d07/lmcache/v1/platform/devices/cuda/ipc_wrapper.py#L682">VmmCudaIPCWrapper.to_tensor()</a> · <a href="https://github.com/positive666/LMCache/blob/da1230b4df9ccb062b7c9f4776542a93236b7d07/csrc/cuda/pybind.cpp#L62">ExchangeDevice / MaybeExchangeDevice</a></p><h3>与已有修复的关系</h3><p>#7254 在 PyTorch caching allocator 的普通 storage IPC 路径预开映射。VMM 在打开句柄前另有一次设备选择，两条路径的调用点不同。仅延长心跳超时，其他 Python 任务仍需等设备切换完成。 <a href="https://github.com/LMCache/LMCache/pull/7254">#7254</a></p></section><section><h2>八卡整模型冷启动观测</h2><p class="quiet">超过 10 秒的 PingRegistered 占当轮采样的比例（横轴为 0–100%）</p><h3>常规运行</h3><div class="bars"><span>原版</span><span class="scale" aria-hidden="true"><i style="width:40%"></i></span><strong>6/15</strong></div><div class="bars"><span>回移修订</span><span class="scale" aria-hidden="true"><i style="width:0%"></i></span><strong>0/34</strong></div><h3>开启注册追踪</h3><div class="bars"><span>原版</span><span class="scale" aria-hidden="true"><i style="width:31.57894736842105%"></i></span><strong>6/19</strong></div><div class="bars"><span>回移修订</span><span class="scale" aria-hidden="true"><i style="width:0%"></i></span><strong>0/40</strong></div><p class="quiet">分母是当轮的实际采样数。两次修订版合计 74 次，全部在一秒内返回。这些是同一修复回移到 DeepSeek TP8 后独立取得的整模型数据。历史稳态降级的首次原因仍待证实。</p></section><section><h2>测试覆盖与审阅顺序</h2><table><thead><tr><th>审阅点</th><th>证据与范围</th></tr></thead><tbody><tr><th scope="row">原生切换与恢复</th><td>下方可移植探针在上游版本失败，在修订后通过。可先核对两处释放 GIL 的调用是否与原有 c10 设备操作对应。</td></tr><tr><th scope="row">异常及兼容路径</th><td>双卡测试使文件描述符解析抛错，检查解析器看见导出设备、调用线程恢复原设备、异常向上传播。原生绑定和 PyTorch 回退各验证一次。</td></tr><tr><th scope="row">映射生命周期及硬件覆盖</th><td>原有 VMM 回归覆盖 fd 传递、复用与释放。在 H20 上三组测试共 55 项通过、6 项跳过：2 项仅适用于 ROCm、2 项需要 IMEX、2 项接口一致性测试没有匹配的枚举或描述符。缺少原生绑定时沿用原 PyTorch 设备上下文。</td></tr><tr><th scope="row">适用范围</th><td>本次修复保持缓存传输、心跳策略和 CUDA 初始化机制。测试没有衡量推理吞吐。</td></tr></tbody></table><h3>运行三组定向测试</h3><pre><code>pytest -q -rs tests/v1/platform/devices/cuda/{test_vmm_ipc_wrapper,test_cuda_ipc_wrapper_serialization,test_cuda_ops_parity}.py</code></pre></section><section><h2>复现线程进展对照</h2><p>使用 Linux、CUDA 13 版本的 LMCache、两张可用且支持 VMM 的 NVIDIA GPU，并安装项目测试依赖。将下列两个文件复制到临时目录。在源码根目录使用本项目环境执行命令，在上游基线和修订版各跑一次。上游应显示 False 并触发断言；修订后应显示 True。</p><pre><code>probe_dir=/path/to/temporary/probe-directory
+cc -std=c11 -O2 -fPIC -shared "$probe_dir/vmm_switch_gate.c" -ldl -o "$probe_dir/vmm_switch_gate.so"
+LD_PRELOAD="$probe_dir/vmm_switch_gate.so" uv run --no-sync "$probe_dir/vmm_switch_probe.py"</code></pre><p>探针只在第一次匹配的设备切换处等待，最多一秒，并在打开文件描述符之前结束。这样可以单独测出其他线程是否得到执行机会。</p><details><summary>查看可移植探针源码</summary><h3>vmm_switch_gate.c</h3><pre><code>#define _GNU_SOURCE
+#include &lt;dlfcn.h&gt;
+#include &lt;stdatomic.h&gt;
+#include &lt;time.h&gt;
+
+static atomic_int armed = -1;
+static atomic_int entered;
+static atomic_int ack;
+static atomic_int timely = -1;
+
+static long long now_ms(void) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &amp;now);
+    return now.tv_sec * 1000LL + now.tv_nsec / 1000000;
+}
+
+static int wait_for(atomic_int *flag, int timeout_ms) {
+    const long long deadline = now_ms() + timeout_ms;
+    const struct timespec tick = {.tv_nsec = 1000000};
+    while (!atomic_load(flag) &amp;&amp; now_ms() &lt; deadline)
+        nanosleep(&amp;tick, NULL);
+    return atomic_load(flag);
+}
+
+void gate_arm(int device) { atomic_store(&amp;armed, device); }
+int gate_wait_for_switch(void) { return wait_for(&amp;entered, 7000); }
+void gate_ack(void) { atomic_store(&amp;ack, 1); }
+int gate_outcome(void) { return atomic_load(&amp;timely); }
+
+int cudaSetDevice(int device) {
+    int expected = device;
+    if (atomic_compare_exchange_strong(&amp;armed, &amp;expected, -1)) {
+        atomic_store(&amp;entered, 1);
+        atomic_store(&amp;timely, wait_for(&amp;ack, 1000));
+    }
+    int (*set_device)(int) = dlsym(RTLD_NEXT, "cudaSetDevice");
+    if (!set_device) {
+        void *runtime = dlopen("libcudart.so.13", RTLD_NOLOAD | RTLD_NOW);
+        if (runtime) set_device = dlsym(runtime, "cudaSetDevice");
+    }
+    return set_device ? set_device(device) : 999;
+}
+</code></pre><h3>vmm_switch_probe.py</h3><pre><code>"""Run from the root of an LMCache checkout on Linux with two CUDA GPUs."""
+import ctypes
+import importlib.util
+import os
+from pathlib import Path
+import threading
+
+import torch
+from lmcache.v1.platform.base.ipc_wrapper import DeviceIPCWrapper, set_fd_resolver
+from lmcache.v1.platform.devices.cuda.ipc_wrapper import VmmCudaIPCWrapper
+
+fixture_path = Path("tests/v1/platform/devices/cuda/test_vmm_ipc_wrapper.py")
+spec = importlib.util.spec_from_file_location("vmm_fixture", fixture_path)
+fixture = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(fixture)
+gate = ctypes.CDLL(os.environ["LD_PRELOAD"])
+torch.cuda.init()
+torch.cuda.set_device(0)
+pool = fixture._VmmPool(device_index=1)
+source = VmmCudaIPCWrapper(pool.tensor(0, 128))
+
+try:
+    received = DeviceIPCWrapper.Deserialize(DeviceIPCWrapper.Serialize(source))
+    def stop_at_resolver(_export_id):
+        assert torch.cuda.current_device() == 1
+        raise LookupError("probe reached fd resolver")
+    set_fd_resolver(stop_at_resolver)
+    assert received._get_device_index_from_uuid(received.device_uuid) == 1
+    torch.cuda.set_device(0)
+
+    def acknowledge():
+        if gate.gate_wait_for_switch():
+            gate.gate_ack()
+
+    other = threading.Thread(target=acknowledge)
+    other.start()
+    gate.gate_arm(1)
+    try:
+        received.to_tensor()
+    except LookupError as exc:
+        assert str(exc) == "probe reached fd resolver"
+    else:
+        raise AssertionError("expected the probe resolver")
+    other.join(8)
+    assert not other.is_alive()
+    assert torch.cuda.current_device() == 0
+    progress = gate.gate_outcome()
+    assert progress &gt;= 0, "cudaSetDevice was not intercepted"
+    print(f"Device restored. Python ran during the device switch: {bool(progress)}")
+    assert progress, "The second thread could not run inside the switch"
+finally:
+    set_fd_resolver(None)
+    source.close()
+    pool.close()
+</code></pre></details></section><section><h2>固定提交的源码入口</h2><ul><li><a href="https://github.com/LMCache/LMCache/blob/7e3161c9c9e12d6546576188b1fb8c95447d3d0d/lmcache/v1/platform/devices/cuda/ipc_wrapper.py#L664">基线 (7e3161c9)</a></li><li><a href="https://github.com/positive666/LMCache/blob/da1230b4df9ccb062b7c9f4776542a93236b7d07/lmcache/v1/platform/devices/cuda/ipc_wrapper.py#L132">修订 (da1230b4)</a></li><li><a href="https://github.com/positive666/LMCache/blob/da1230b4df9ccb062b7c9f4776542a93236b7d07/csrc/cuda/pybind.cpp#L62">c10 / pybind</a></li><li><a href="https://github.com/positive666/LMCache/blob/da1230b4df9ccb062b7c9f4776542a93236b7d07/tests/v1/platform/devices/cuda/test_vmm_ipc_wrapper.py#L443">pytest</a></li><li><a href="https://github.com/positive666/LMCache/blob/da1230b4df9ccb062b7c9f4776542a93236b7d07/tests/v1/platform/devices/cuda/test_cuda_ops_parity.py#L223">原生接口覆盖规则</a></li><li><a href="https://github.com/positive666/LMCache/blob/da1230b4df9ccb062b7c9f4776542a93236b7d07/docs/design/v1/platform/devices/cuda/vmm_cuda_ipc.md">VMM 设计说明</a></li><li><a href="https://github.com/positive666/LMCache/compare/7e3161c9c9e12d6546576188b1fb8c95447d3d0d...da1230b4df9ccb062b7c9f4776542a93236b7d07">全部差异</a></li></ul></section></article></main><script>
+document.documentElement.classList.add('js');
+function selectLanguage(lang){for(const id of ['en','zh']){document.getElementById('doc-'+id).hidden=(id!==lang);document.getElementById('switch-'+id).setAttribute('aria-pressed',String(id===lang))}document.documentElement.lang=lang==='zh'?'zh-CN':'en';document.title=document.querySelector('#doc-'+lang+' h1').textContent+' · LMCache'}
+for(const id of ['en','zh'])document.getElementById('switch-'+id).addEventListener('click',()=>selectLanguage(id));selectLanguage('en');
+</script></body></html>
