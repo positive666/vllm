@@ -1,0 +1,31 @@
+vllm/models/qwen4_exp/nvidia/ops/qsa.py
+  s_e23bf233a053a4::t_9cf9bf1583e89d 82-94,144,168-175,294-305,308-315,359,392-399,401-405,760,765,783-784,850-859,866,897,910,918,961,990-991,1003,1025-1026,1030,1120
+vllm/models/qwen4_exp/nvidia/ops/qsa_flashinfer.py
+  s_e23bf233a053a4::t_d2937bd6c852a9 244-251,259
+vllm/models/qwen4_exp/nvidia/ops/qsa_grouped_prefill.py
+  s_e23bf233a053a4::t_00f617aa67eaa0 12,24-28,70-76,86-88,109,111-120,123,130-131,136-142,150-151
+vllm/models/qwen4_exp/nvidia/ops/qsa_indexer.py
+  s_e23bf233a053a4::t_7e84f7f1e69d1e 8,714,733,758-768,800-808
+vllm/models/qwen4_exp/nvidia/qsa.py
+  s_e23bf233a053a4::t_a312fc6c40f75b 1158-1160,1165
+vllm/models/qwen4_exp/nvidia/qsa_indexer.py
+  s_e23bf233a053a4::t_68ec4c9aa84f35 32,287-288,302-303,454,456,501-508,522
+tests/models/qwen4_exp/test_tpsp.py
+  s_e23bf233a053a4::t_6e17d277cfef6e 310-312,321,385,431-454,467,482-485
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ea452a9a3f7bcddbd49a77ecd5e83dbe15abd257",
+  "prompts": {},
+  "sessions": {
+    "s_e23bf233a053a4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-93bb-7301-83fd-71de3efde148",
+        "model": "unknown"
+      },
+      "human_author": "Cheng Rui <286040359@qq.com>"
+    }
+  }
+}
