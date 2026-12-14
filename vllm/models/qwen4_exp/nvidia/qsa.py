@@ -1155,11 +1155,14 @@ class Qwen4ExpQSAAttention(Qwen3NextAttention, AttentionLayerBase):
             assert sharding is not None
             prefill_rows = slice(main_metadata.num_decode_tokens, num_tokens)
 
-            def start_prefill_exchange(query: torch.Tensor, gate: torch.Tensor) -> None:
+            def start_prefill_exchange(
+                query: torch.Tensor, gate: torch.Tensor
+            ) -> QSAInputExchange:
                 nonlocal prefill_exchange
                 prefill_exchange = sharding.launch_query_exchange(
                     query[prefill_rows], gate[prefill_rows]
                 )
+                return prefill_exchange
 
             on_main_q_ready = start_prefill_exchange
 

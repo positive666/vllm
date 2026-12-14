@@ -307,6 +307,9 @@ def _run_qsa_prefill(rank: int, port: int, tp_size: int = 4) -> None:
             value = torch.randn_like(key)
             torch.manual_seed(rank + 4)
             cases = [(8, 24), (7, 24)]
+            if tp_size == 4:
+                # Exercise the direct BF16 store as well as the split-K merge.
+                cases.append((4098, 16))
             if current_platform.is_device_capability(90):
                 # SM90 uses a different split-K tree at <= 2048 local rows.
                 cases.extend([(4096, 16), (4097, 24)])
@@ -315,6 +318,7 @@ def _run_qsa_prefill(rank: int, port: int, tp_size: int = 4) -> None:
                     num_rows, heads // tp_size, 256, dtype=torch.bfloat16
                 )
                 gate = torch.randn_like(query)
+                gate[0, :, :3] = torch.tensor([-100, 0, 100], dtype=gate.dtype)
                 rows = torch.arange(num_rows, dtype=torch.int32)
                 indices = (rows % 8)[:, None] + torch.arange(128, dtype=torch.int32)
                 table = torch.arange(4, dtype=torch.int32).view(2, 2)
@@ -378,6 +382,7 @@ def _run_qsa_tp_prefill(rank: int, port: int, tp_size: int = 4) -> None:
     """Check real collectives, ragged rows, offset views and exact score ties."""
     from vllm.distributed import get_tp_group
     from vllm.models.qwen4_exp.nvidia.ops import qsa_indexer as ops
+    from vllm.models.qwen4_exp.nvidia.ops.qsa_grouped_prefill import QSAKVGroupPrefill
 
     torch.accelerator.set_device_index(rank)
     torch.set_num_threads(1)
@@ -423,6 +428,30 @@ def _run_qsa_tp_prefill(rank: int, port: int, tp_size: int = 4) -> None:
                             *args, actual, 8192, tp_group=get_tp_group()
                         )
                         assert (backing[:7] == -99).all()
+                        selections = [expected, actual]
+                        if tp_size == 4:
+                            plan = QSAKVGroupPrefill(get_tp_group(), replicas=2)
+                            exchange = plan.launch_query_exchange(q, q)
+                            owned = exchange.local_rows(rank)
+                            directed = torch.full_like(backing, -99)
+                            ops.qsa_select_paged_prefill(
+                                *args,
+                                directed[7:],
+                                8192,
+                                tp_group=get_tp_group(),
+                                attention_rows=owned,
+                            )
+                            exchange.wait()
+                            assert (directed[: 7 + owned.start] == -99).all()
+                            assert (directed[7 + owned.stop :] == -99).all()
+                            # The two consumers must see identical IDs, even on ties.
+                            copies = get_tp_group().all_gather(directed[7:], dim=0)
+                            assert torch.equal(
+                                directed[7:], copies.view(4, 37, -1)[rank ^ 2]
+                            )
+                            combined = actual.clone()
+                            combined[owned] = directed[7:][owned]
+                            selections.append(combined)
                         workspace = torch.empty(
                             37 * 2048, dtype=torch.float32, device=device
                         )
@@ -435,7 +464,7 @@ def _run_qsa_tp_prefill(rank: int, port: int, tp_size: int = 4) -> None:
                         ).all()
                         logits.masked_fill_(columns >= visible[:, None], -torch.inf)
                         scores = []
-                        for indices in (expected, actual):
+                        for indices in selections:
                             assert (
                                 (indices >= -1) & (indices < visible[:, None])
                             ).all()
@@ -450,7 +479,10 @@ def _run_qsa_tp_prefill(rank: int, port: int, tp_size: int = 4) -> None:
                                 .sort()
                                 .values
                             )
-                        torch.testing.assert_close(scores[1], scores[0], atol=0, rtol=0)
+                        for selected_scores in scores[1:]:
+                            torch.testing.assert_close(
+                                selected_scores, scores[0], atol=0, rtol=0
+                            )
                         torch.testing.assert_close(
                             scores[1],
                             logits.topk(512).values.sort().values,

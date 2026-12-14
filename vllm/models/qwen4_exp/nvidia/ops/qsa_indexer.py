@@ -5,6 +5,7 @@
 from typing import TYPE_CHECKING
 
 import torch
+import torch.distributed as dist
 
 import vllm.envs as envs
 from vllm.model_executor.warmup.jit_warmup_triton_helper import (
@@ -710,6 +711,7 @@ def qsa_select_paged_prefill(
     topk_backend: str = "auto",
     *,
     tp_group: "GroupCoordinator | None" = None,
+    attention_rows: slice | None = None,
 ) -> None:
     """Score and select compressed prefill blocks in bounded chunks.
 
@@ -728,6 +730,7 @@ def qsa_select_paged_prefill(
         max_seq_len: Longest context length in the batch this step.
         topk_backend: One of QSA_TOPK_BACKENDS.
         tp_group: Optional group owning disjoint query rows with replicated K.
+        attention_rows: On TP4, fill only these rows for grouped attention.
 
     """
     assert token_topk % compress_ratio == 0
@@ -752,7 +755,17 @@ def qsa_select_paged_prefill(
 
     first, last = 0, rows
     local_indices = block_indices
-    if tp_group is not None:
+    other = None
+    if tp_group is not None and tp_group.world_size == 4 and attention_rows is not None:
+        # Ranks 0/2 and 1/3 consume the same rows in opposite KV groups.
+        rank = tp_group.rank_in_group
+        start, stop = attention_rows.start, attention_rows.stop
+        middle = (start + stop + 1) // 2
+        left, right = slice(start, middle), slice(middle, stop)
+        mine, other = (left, right) if rank < 2 else (right, left)
+        first, last = mine.start, mine.stop
+        local_indices = block_indices[mine]
+    elif tp_group is not None:
         local_rows = triton.cdiv(rows, tp_group.world_size)
         first = tp_group.rank_in_group * local_rows
         last = min(first + local_rows, rows)
@@ -784,7 +797,15 @@ def qsa_select_paged_prefill(
             prefill=True,
         )
 
-    if tp_group is not None:
+    if tp_group is not None and other is not None:
+        send, recv = [0] * 4, [0] * 4
+        peer = tp_group.rank_in_group ^ 2
+        send[peer] = last - first
+        recv[peer] = other.stop - other.start
+        dist.all_to_all_single(
+            block_indices[other], local_indices, recv, send, group=tp_group.device_group
+        )
+    elif tp_group is not None:
         block_indices.copy_(tp_group.all_gather(local_indices, dim=0)[:rows])
 
 

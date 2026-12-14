@@ -29,6 +29,7 @@ from ..common.qsa_indexer import (
 from .ops.qsa_prepare import qsa_prepare
 
 if TYPE_CHECKING:
+    from .ops.qsa_grouped_prefill import QSAInputExchange
     from .qsa import Qwen4ExpQSAAttention
 
 
@@ -283,7 +284,8 @@ class QSAIndexer(nn.Module):
         qkv: torch.Tensor | None = None,
         slot_mapping: torch.Tensor | None = None,
         main_kv_cache: torch.Tensor | None = None,
-        on_main_q_ready: Callable[[torch.Tensor, torch.Tensor], None] | None = None,
+        on_main_q_ready: Callable[[torch.Tensor, torch.Tensor], "QSAInputExchange"]
+        | None = None,
     ) -> tuple[torch.Tensor, tuple[torch.Tensor, torch.Tensor] | None]:
         """Update indexer caches and select compressed blocks from pre-projected Q/K.
 
@@ -297,7 +299,8 @@ class QSAIndexer(nn.Module):
         its Q and gate from `qkv`, returned as the second element (None
         otherwise). `qkv`, `slot_mapping` and `main_kv_cache` are only
         read in that mode. `on_main_q_ready` can start transferring those
-        queries and gates before Top-K selection.
+        queries and gates before Top-K selection. When partitioned, only the
+        prefill rows owned by this attention rank have valid indices.
         """
         metadata = self._metadata()
         if metadata is None:
@@ -448,8 +451,9 @@ class QSAIndexer(nn.Module):
                 raise RuntimeError("QSA top-k reuse requires an output buffer")
             return out, main_outputs
 
+        exchange = None
         if on_main_q_ready is not None and main_outputs is not None:
-            on_main_q_ready(*main_outputs)
+            exchange = on_main_q_ready(*main_outputs)
 
         if out is None:
             out = torch.empty(
@@ -494,6 +498,14 @@ class QSAIndexer(nn.Module):
                 self.compress_ratio,
             ):
                 tp_group = get_tp_group()
+            attention_rows = None
+            if (
+                tp_group is not None
+                and exchange is not None
+                and attn.topk_positions_buffer is None  # MTP may reuse all rows.
+                and sum(exchange.send_splits) == prefill_q.shape[0]
+            ):
+                attention_rows = exchange.local_rows(tp_group.rank_in_group)
             qsa_select_paged_prefill(
                 prefill_q,
                 compressed_key_cache,
@@ -507,6 +519,7 @@ class QSAIndexer(nn.Module):
                 compressed_metadata.max_seq_len,
                 self.topk_backend,
                 tp_group=tp_group,
+                attention_rows=attention_rows,
             )
         return out, main_outputs
 

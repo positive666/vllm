@@ -79,6 +79,19 @@ def _is_sm100() -> bool:
     return current_platform.get_device_capability() == (10, 0)
 
 
+@triton.jit
+def _qsa_io_offset(
+    row, head, rows, row_stride, head_stride, HEADS_PER_OWNER: tl.constexpr
+):
+    if HEADS_PER_OWNER:
+        # The exchange concatenates owners, each with a contiguous set of rows.
+        owner = head // HEADS_PER_OWNER
+        major = owner * rows.to(tl.int64) + row
+        return (major * HEADS_PER_OWNER + head % HEADS_PER_OWNER) * head_stride
+    else:
+        return row * row_stride + head * head_stride
+
+
 @triton.jit(
     do_not_specialize=["num_rows", "num_requests", "num_cache_blocks"],
     do_not_specialize_on_alignment=["positions_or_counts_ptr", "token_to_req_ptr"],
@@ -128,6 +141,7 @@ def _qsa_sparse_paged_gqa_splitk_kernel(
     BLOCK_M: tl.constexpr,
     BLOCK_N: tl.constexpr,
     PHYSICAL_BLOCK_STRIDE: tl.constexpr,
+    HEADS_PER_OWNER: tl.constexpr = 0,
     launch_pdl: tl.constexpr = False,
 ) -> None:
     row = tl.program_id(0)
@@ -151,8 +165,14 @@ def _qsa_sparse_paged_gqa_splitk_kernel(
 
     query = tl.load(
         q_ptr
-        + row * stride_q_row
-        + (first_head + head_offsets[:, None]) * stride_q_head
+        + _qsa_io_offset(
+            row,
+            first_head + head_offsets[:, None],
+            num_rows,
+            stride_q_row,
+            stride_q_head,
+            HEADS_PER_OWNER,
+        )
         + dim_offsets[None, :],
         mask=head_offsets[:, None] < GROUP_SIZE,
         other=0.0,
@@ -271,19 +291,28 @@ def _qsa_sparse_paged_gqa_splitk_kernel(
         # Preserve the unfused path's BF16 attention-output rounding before
         # applying the gate in FP32.
         normalized_output = normalized_output.to(output_ptr.dtype.element_ty)
-        output_gate = tl.load(
-            output_gate_ptr
-            + row * stride_output_gate_row
-            + (first_head + head_offsets[:, None]) * stride_output_gate_head
-            + dim_offsets[None, :],
-            mask=output_mask,
-            other=0.0,
-        ).to(tl.float32)
-        normalized_output = normalized_output.to(tl.float32) * tl.sigmoid(output_gate)
+        if output_gate_ptr is not None:
+            output_gate = tl.load(
+                output_gate_ptr
+                + row * stride_output_gate_row
+                + (first_head + head_offsets[:, None]) * stride_output_gate_head
+                + dim_offsets[None, :],
+                mask=output_mask,
+                other=0.0,
+            ).to(tl.float32)
+            normalized_output = normalized_output.to(tl.float32) * tl.sigmoid(
+                output_gate
+            )
         tl.store(
             output_ptr
-            + row * stride_output_row
-            + (first_head + head_offsets[:, None]) * stride_output_head
+            + _qsa_io_offset(
+                row,
+                first_head + head_offsets[:, None],
+                num_rows,
+                stride_output_row,
+                stride_output_head,
+                HEADS_PER_OWNER,
+            )
             + dim_offsets[None, :],
             normalized_output,
             mask=output_mask,
@@ -327,6 +356,7 @@ def _qsa_merge_splitk_kernel(
     NUM_QUERY_HEADS: tl.constexpr,
     NUM_SPLITS: tl.constexpr,
     BLOCK_SPLITS: tl.constexpr,
+    HEADS_PER_OWNER: tl.constexpr = 0,
     launch_pdl: tl.constexpr = False,
 ) -> None:
     row = tl.program_id(0)
@@ -359,15 +389,20 @@ def _qsa_merge_splitk_kernel(
     # Preserve the unfused path's BF16 attention-output rounding before
     # applying the gate in FP32.
     merged = merged.to(output_ptr.dtype.element_ty)
-    output_gate = tl.load(
-        output_gate_ptr
-        + row * stride_output_gate_row
-        + head * stride_output_gate_head
-        + dim_offsets
-    ).to(tl.float32)
-    merged = merged.to(tl.float32) * tl.sigmoid(output_gate)
+    if output_gate_ptr is not None:
+        output_gate = tl.load(
+            output_gate_ptr
+            + row * stride_output_gate_row
+            + head * stride_output_gate_head
+            + dim_offsets
+        ).to(tl.float32)
+        merged = merged.to(tl.float32) * tl.sigmoid(output_gate)
     tl.store(
-        output_ptr + row * stride_output_row + head * stride_output_head + dim_offsets,
+        output_ptr
+        + _qsa_io_offset(
+            row, head, num_rows, stride_output_row, stride_output_head, HEADS_PER_OWNER
+        )
+        + dim_offsets,
         merged,
     )
     if launch_pdl:
@@ -722,11 +757,12 @@ def qsa_sparse_paged_attention(
     k_scale: float | None = None,
     v_scale: float | None = None,
     *,
-    output_gate: torch.Tensor,
+    output_gate: torch.Tensor | None,
     positions: torch.Tensor | None = None,
     compress_ratio: int = 0,
     valid_counts: torch.Tensor | None = None,
     unsharded_rows: int | None = None,
+    heads_per_owner: int = 0,
 ) -> torch.Tensor:
     """Run sparse GQA directly over paged BF16 or FP8-e4m3 K/V caches.
 
@@ -744,7 +780,8 @@ def qsa_sparse_paged_attention(
     Blackwell FP8 logical-index batches use the kernel in qsa_fp8. With
     `valid_counts` (e.g. HiSparse), `indices` instead holds
     `[rows, selection_width]` resolved physical rows of the supplied cache
-    view, which split-K reads without the block table.
+    view, which split-K reads without the block table. With heads_per_owner
+    set, Q and the BF16 output are stored as [owner, row, head, dim].
     """
     if q.ndim != 3 or k_cache.ndim != 4 or v_cache.shape != k_cache.shape:
         raise ValueError("QSA sparse attention received invalid Q/K/V shapes")
@@ -810,15 +847,23 @@ def qsa_sparse_paged_attention(
         raise ValueError("QSA sparse output must match its query")
     assert out.dtype == torch.bfloat16 and out.device == q.device
     assert out.stride(2) == 1
-    assert output_gate.is_contiguous()
-    output_gate_view = output_gate.view_as(q)
+    if heads_per_owner:
+        assert output_gate is None and q.is_contiguous() and out.is_contiguous()
+        assert q.shape[1] % heads_per_owner == 0
+    if output_gate is None:
+        # Grouped BF16 prefill returns the rounded output to the head owner.
+        assert use_prefill_config and unsharded_rows is not None and not is_fp8
+        output_gate_view = None
+    else:
+        assert output_gate.is_contiguous()
+        output_gate_view = output_gate.view_as(q)
     if not q.shape[0]:
         return out
 
     if valid_counts is None and qsa_fp8.use_fp8_decode_kernel(
         q.shape[0] * k_cache.shape[2], k_cache.dtype
     ):
-        assert positions is not None
+        assert positions is not None and output_gate_view is not None
         return qsa_fp8.qsa_sparse_paged_decode(
             q,
             k_cache,
@@ -849,6 +894,7 @@ def qsa_sparse_paged_attention(
         compress_ratio=compress_ratio,
         valid_counts=valid_counts,
         unsharded_rows=unsharded_rows,
+        heads_per_owner=heads_per_owner,
     )
 
 
@@ -861,7 +907,7 @@ def _qsa_sparse_paged_splitk(
     token_to_req: torch.Tensor,
     use_prefill_config: bool,
     out: torch.Tensor,
-    output_gate_view: torch.Tensor,
+    output_gate_view: torch.Tensor | None,
     softmax_scale: float,
     output_scale: float,
     *,
@@ -869,6 +915,7 @@ def _qsa_sparse_paged_splitk(
     compress_ratio: int,
     valid_counts: torch.Tensor | None,
     unsharded_rows: int | None = None,
+    heads_per_owner: int = 0,
 ) -> torch.Tensor:
     """The split-K kernel (and merge) at _select_config's config."""
     is_fp8 = k_cache.dtype != torch.bfloat16
@@ -911,6 +958,7 @@ def _qsa_sparse_paged_splitk(
 
     # Only overlap when a merge kernel follows; single-pass has no consumer to chain.
     use_pdl = num_splits > 1 and current_platform.is_arch_support_pdl()
+    gate_strides = output_gate_view.stride() if output_gate_view is not None else (0, 0)
     partial_grid = (q.shape[0], k_cache.shape[2], num_splits)
     _qsa_sparse_paged_gqa_splitk_kernel[partial_grid](
         q,
@@ -939,8 +987,8 @@ def _qsa_sparse_paged_splitk(
         block_table.stride(0),
         out.stride(0),
         out.stride(1),
-        output_gate_view.stride(0),
-        output_gate_view.stride(1),
+        gate_strides[0],
+        gate_strides[1],
         q.shape[0],
         k_cache.shape[0],
         block_table.shape[0],
@@ -952,6 +1000,7 @@ def _qsa_sparse_paged_splitk(
         GROUP_SIZE=group_size,
         HEAD_DIM=q.shape[2],
         NUM_QUERY_HEADS=q.shape[1],
+        HEADS_PER_OWNER=heads_per_owner,
         NUM_SPLITS=num_splits,
         NUM_TILES=num_tiles,
         BLOCK_M=block_m,
@@ -973,11 +1022,12 @@ def _qsa_sparse_paged_splitk(
         output_gate_view,
         out.stride(0),
         out.stride(1),
-        output_gate_view.stride(0),
-        output_gate_view.stride(1),
+        gate_strides[0],
+        gate_strides[1],
         q.shape[0],
         HEAD_DIM=q.shape[2],
         NUM_QUERY_HEADS=q.shape[1],
+        HEADS_PER_OWNER=heads_per_owner,
         NUM_SPLITS=num_splits,
         BLOCK_SPLITS=triton.next_power_of_2(num_splits),
         num_warps=2,
@@ -1067,7 +1117,7 @@ def warmup_qsa_sparse_paged_attention(
     output_ptr = TritonWarmupTensor(
         torch.bfloat16, shape=(num_rows, num_query_heads, head_dim)
     )
-    # The output gate is mandatory at runtime; warm the gated specialization.
+    # Warm the fused gate for unsharded attention.
     output_gate_ptr = TritonWarmupTensor(
         torch.bfloat16, shape=(num_rows, num_query_heads, head_dim)
     )

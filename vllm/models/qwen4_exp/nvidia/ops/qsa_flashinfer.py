@@ -241,6 +241,14 @@ def qsa_sparse_paged_prefill(
         v_scale=v_scale,
         out=out,
     )
+    apply_output_gate(
+        out, output_gate, launch_pdl=current_platform.is_arch_support_pdl()
+    )
+
+
+def apply_output_gate(
+    out: torch.Tensor, output_gate: torch.Tensor, *, launch_pdl: bool = False
+) -> None:
     numel = out.numel()
     BLOCK = 2048
     _sigmoid_gate_mul_kernel[(triton.cdiv(numel, BLOCK),)](
@@ -248,6 +256,6 @@ def qsa_sparse_paged_prefill(
         output_gate,
         numel,
         BLOCK=BLOCK,
-        launch_pdl=current_platform.is_arch_support_pdl(),
+        launch_pdl=launch_pdl,
         num_warps=4,
     )
