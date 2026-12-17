@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-en="LMCache · Standalone GC pacing" data-zh="LMCache · 独立服务 GC 调节">LMCache · Standalone GC pacing</title>
+  <style>
+    * { box-sizing: border-box; }
+    :root { color-scheme: light; font: 100%/1.5 system-ui, sans-serif; color: #18332e; background: #f8f8f3; }
+    body { max-width: 66rem; margin: auto; padding: 0 clamp(1rem, 4vw, 3rem) 3rem; }
+    header, .figure-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
+    header { border-bottom: 1px solid #b7c6bc; min-height: 4rem; }
+    h1, h2 { font: 500 clamp(1.7rem, 4vw, 3.1rem)/1.15 Georgia, "Noto Serif CJK SC", serif; }
+    h1 { margin: 2rem 0 .65rem; }
+    h2 { font-size: clamp(1.35rem, 3vw, 2rem); margin: 0; }
+    h3, p, figure, ol { margin: 0; }
+    main > p { max-width: 68ch; color: #415b50; }
+    code, .cells { font-family: ui-monospace, monospace; }
+    a { color: #096353; text-underline-offset: .2em; }
+    fieldset { display: flex; flex-wrap: wrap; gap: .35rem; border: 0; padding: 0; margin: 0; min-width: 0; }
+    label { position: relative; cursor: pointer; padding: .35rem .65rem; border: 1px solid currentColor; border-radius: .35rem; }
+    label:has(input:checked) { color: #143e31; background: #d6eddf; }
+    label:has(input:focus-visible), a:focus-visible { outline: 3px solid #177ac3; outline-offset: 2px; }
+    .sr-only, label input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    html:not(:has(#lang-zh:checked)) main [lang="zh-CN"],
+    html:has(#lang-zh:checked) main [lang="en"], [hidden] { display: none !important; }
+    figure { margin-top: 1.5rem; color: #f2f7f1; background: #193732; border-radius: .7rem; }
+    .figure-head, .flow, figcaption { padding: 1rem clamp(.85rem, 2.7vw, 1.7rem); }
+    .figure-head { border-bottom: 1px solid #55736a; }
+    .figure-head label:has(input:focus-visible) { outline-color: white; }
+    .flow { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 1rem; }
+    h3 { font-size: 1rem; margin-bottom: .5rem; }
+    .cells { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem; list-style: none; padding: 0; }
+    .cells li { display: grid; text-align: center; padding: .45rem .2rem; border: 1px solid #83a99b; border-radius: .3rem; }
+    .cells small { font: .8rem/1.4 system-ui, sans-serif; }
+    .stored { color: #143b2e; background: #ace3c8; }
+    .cells .miss { border: 2px dashed #fac299; color: #ffdbb2; }
+    .operation { text-align: center; font-size: .8rem; }
+    .operation::after { display: block; content: '→'; font: 1.8rem/1 monospace; }
+    [data-view] + [data-view] { margin-top: .75rem; }
+    [data-state] [data-view] { margin-top: 0; }
+    [data-controls] { display: none; }
+    [data-state] [data-controls] { display: flex; }
+    figcaption { border-top: 1px solid #55736a; font-size: .93rem; }
+    @media (max-width: 600px) {
+      .flow { grid-template-columns: 1fr; gap: .6rem; }
+      .operation::after { content: '↓'; }
+    }
+    @media print {
+      header fieldset, [data-controls] { display: none !important; }
+      figure { break-inside: avoid; print-color-adjust: exact; }
+    }
+  main{overflow-wrap:anywhere} main h2{margin:1.6rem 0 .45rem} main p{max-width:78ch;margin:.55rem 0} code{font-size:.9em} a{color:#086052}
+.flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:.6rem;margin:.9rem 0}
+.flow>div{padding:1rem;background:#e2f0ec;border-radius:10px;color:#133c31}
+.flow b{display:block;font-size:1.18rem}.action{font-weight:bold;color:#075745} [data-view]{padding:.35rem 0} figcaption{font-size:.93rem}
+</style>
+</head>
+<body>
+  <header>
+    <strong>LMCache</strong>
+    <fieldset class="language">
+      <legend class="sr-only">Language / 语言</legend>
+      <label><input id="lang-en" name="language" type="radio" value="en" checked><span lang="en">English</span></label>
+      <label><input id="lang-zh" name="language" type="radio" value="zh-CN"><span lang="zh-CN">中文</span></label>
+    </fieldset>
+  </header><main><h1><span lang="en">When should an MP server delay a full collection?</span><span lang="zh-CN">独立 MP 服务何时可以推迟完整 GC？</span></h1><p><span lang="en">Base</span><span lang="zh-CN">基线</span></p><code>4eba412a178e961b0b40a30ba4af3eaf85a83583</code><p><span lang="en">Reviewed change</span><span lang="zh-CN">评审提交</span></p><code>9bc641f17c7f3f025de5864141b0ef0bc612ae14</code><p><span lang="en">Large live L1 indexes can make full heap scans expensive even when little garbage is reclaimed. A stopped interpreter can delay both cache requests and the PING used to check the server. The first two pauses still occur.</span><span lang="zh-CN">大规模 L1 中仍在使用的对象很多，即使可回收对象很少，扫描全堆也可能很慢。解释器暂停会同时延迟缓存请求与心跳。第一次和第二次慢扫描仍会发生。</span></p><h2><span lang="en">1 · Where the decision is made</span><span lang="zh-CN">1 · 由谁决定是否介入</span></h2><p><span lang="en">Three command entry points own the context. A library caller that invokes a server function directly keeps its own GC settings.</span><span lang="zh-CN">三个命令入口负责申请和释放回调。应用直接调用服务函数时沿用自己的 GC 配置。</span></p><p><a href="https://github.com/positive666/LMCache/blob/9bc641f17c7f3f025de5864141b0ef0bc612ae14/lmcache/cli/commands/server.py">server.py</a> · <a href="https://github.com/positive666/LMCache/blob/9bc641f17c7f3f025de5864141b0ef0bc612ae14/lmcache/v1/multiprocess/http_server.py">http_server.py</a> · <a href="https://github.com/positive666/LMCache/blob/9bc641f17c7f3f025de5864141b0ef0bc612ae14/lmcache/v1/multiprocess/server.py">server.py</a></p><p><span lang="en">In <a href="https://github.com/positive666/LMCache/blob/9bc641f17c7f3f025de5864141b0ef0bc612ae14/lmcache/v1/mp_observability/gc_monitor.py">gc_monitor.py</a>, the entry guard checks for GIL-enabled CPython 3.14.11, enabled GC, no frozen objects, the default thresholds and no duplicate hook. Set <code>LMCACHE_MP_GC_PACING=0</code> to opt out before startup.</span><span lang="zh-CN">入口在 <a href="https://github.com/positive666/LMCache/blob/9bc641f17c7f3f025de5864141b0ef0bc612ae14/lmcache/v1/mp_observability/gc_monitor.py">gc_monitor.py</a> 检查带 GIL 的 CPython 3.14.11、自动 GC 开启、无冻结对象、阈值为默认值和没有同类回调。启动前设置 <code>LMCACHE_MP_GC_PACING=0</code> 可退出。</span></p><figure data-switch aria-labelledby="trace"><div class="figure-head"><h2 id="trace"><span lang="en">2 · Trace a pair of collections</span><span lang="zh-CN">2 · 检查连续两次完整回收</span></h2><fieldset data-controls><legend class="sr-only"><span lang="en">Scenario</span><span lang="zh-CN">情景</span></legend><label><input type="radio" name="case" value="slow" checked><span lang="en">Slow scans</span><span lang="zh-CN">持续慢扫描</span></label><label><input type="radio" name="case" value="fast"><span lang="en">Quick sweep</span><span lang="zh-CN">第二次很快</span></label><label><input type="radio" name="case" value="pressure"><span lang="en">Cycle pressure</span><span lang="zh-CN">积累循环垃圾</span></label></fieldset></div><section data-view="slow"><h3><span lang="en">Slow scans</span><span lang="zh-CN">持续慢扫描</span></h3><div class="flow"><div><span lang="en">Full sweep at 0 s</span><span lang="zh-CN">第 0 秒完整回收</span><b>400 ms · 3</b></div><div><span lang="en">Full sweep at 40 s</span><span lang="zh-CN">第 40 秒完整回收</span><b>310 ms · 5</b></div><div><span lang="en">Oldest threshold</span><span lang="zh-CN">最老代阈值</span><b>10 → 512</b></div></div><p><span lang="en">Both full sweeps took at least 250 ms and each reclaimed fewer than 1,024 objects. Only the oldest threshold changes.</span><span lang="zh-CN">两次都至少耗时 250 毫秒，每次回收少于 1,024 个对象。只调高最老代的阈值。</span></p></section><section data-view="fast"><h3><span lang="en">Quick sweep</span><span lang="zh-CN">第二次很快</span></h3><div class="flow"><div><span lang="en">Full sweep at 0 s</span><span lang="zh-CN">第 0 秒完整回收</span><b>400 ms · 3</b></div><div><span lang="en">Full sweep at 40 s</span><span lang="zh-CN">第 40 秒完整回收</span><b>80 ms · 3</b></div><div><span lang="en">Oldest threshold</span><span lang="zh-CN">最老代阈值</span><b>10 → 10</b></div></div><p><span lang="en">A quick sweep clears the first observation. A new slow pair is required.</span><span lang="zh-CN">一次快速扫描清除历史。之后需要重新观察到连续两次慢扫描。</span></p></section><section data-view="pressure"><h3><span lang="en">Cycle pressure</span><span lang="zh-CN">积累循环垃圾</span></h3><div class="flow"><div><span lang="en">Full sweep at 0 s</span><span lang="zh-CN">第 0 秒完整回收</span><b>400 ms · 3</b></div><div><span lang="en">Full sweep at 40 s</span><span lang="zh-CN">第 40 秒完整回收</span><b>330 ms · 1,024</b></div><div><span lang="en">Oldest threshold</span><span lang="zh-CN">最老代阈值</span><b>512 → 10</b></div></div><p><span lang="en">Start with pacing already active. A high yield or any uncollectable garbage restores the normal schedule at the stop callback.</span><span lang="zh-CN">假设已处于调节期。单次回收达到上限或发现不可回收对象时，在本次结束回调恢复原阈值。</span></p></section><figcaption><span lang="en">Illustrative inputs. Each pair shows duration and objects collected. A gap above 90 seconds breaks the sequence.</span><span lang="zh-CN">示例数据。每次展示耗时和回收对象数。两次完成时间相差超过 90 秒会打断计数。</span></figcaption></figure><p><span lang="en">Each qualifying full sweep renews the 60-second window. The first younger collection after expiry restores the threshold. There is no timer thread. The callback never invokes collection. Shutdown removes it even on exceptions and preserves any externally replaced threshold.</span><span lang="zh-CN">符合条件的完整扫描会续期 60 秒。到期后的首次年轻代 GC 恢复阈值，没有独立定时线程。回调不主动发起回收。即使异常退出也会移除回调并保留外部改写的阈值。</span></p><h2><span lang="en">3 · Latency and cost</span><span lang="zh-CN">3 · 延迟与取舍</span></h2><p><span lang="en">A paired H20 experiment with earlier integration builds replayed 4,800 restores per side across two placements. P99 time to first token was 195.19 and 131.79 ms. Requests over one second fell from 36 to 8. Peak sampled RSS was 10,168.5 and 10,176.4 MiB. Other recovery fixes also differed. These numbers do not isolate this change.</span><span lang="zh-CN">早期整合版曾在两组 H20 卡位交叉测试，每组版本共回读 4,800 次。首 token P99 从 195.19 降至 131.79 毫秒，超过一秒的请求由 36 条降至 8 条。采样 RSS 峰值分别为 10,168.5 和 10,176.4 MiB。测试还涉及恢复逻辑变化，数字不能直接归因于本补丁。</span></p><p><span lang="en">One busy phase had a worse P95, from 41.58 to 56.76 ms. Cycles may live longer, and an individual full sweep can still take seconds. Monitor peak memory, P95, P99 and slow PINGs at matching occupancy. Heap freezing in #7406 is an alternative that also changes object layout. This proposal avoids freezing and ignores frozen heaps.</span><span lang="zh-CN">某一卡组回填忙段的 P95 从 41.58 增至 56.76 毫秒。循环垃圾可能存留更久，单次完整回收仍可能持续数秒。相同占用下需观察内存峰值、P95、P99 和慢心跳。另一个方案 #7406 涉及冻结和对象布局。本方案跳过已冻结的堆。</span></p><h2><span lang="en">4 · How to verify</span><span lang="zh-CN">4 · 验证方式</span></h2><p><span lang="en">Review <a href="https://github.com/positive666/LMCache/blob/9bc641f17c7f3f025de5864141b0ef0bc612ae14/tests/v1/mp_observability/test_standalone_gc_pacing.py">test_standalone_gc_pacing.py</a>. A controlled heap and clock check the first trigger, all opt-outs, short or infrequent sweeps, time and pressure exits, nested hooks, caller overrides and unwinding after exceptions. A real interpreter test keeps a weak reference to an unreachable cycle, calls explicit GC and checks restoration. It skips unsupported interpreters.</span><span lang="zh-CN">查看 <a href="https://github.com/positive666/LMCache/blob/9bc641f17c7f3f025de5864141b0ef0bc612ae14/tests/v1/mp_observability/test_standalone_gc_pacing.py">test_standalone_gc_pacing.py</a>。可控堆与时钟覆盖首次触发、各项退出条件、快速或低频回收、到期与压力恢复、嵌套、外部配置和异常退出。真实解释器用弱引用检查循环垃圾能经显式 GC 回收并验证状态恢复，不支持的版本跳过此项。</span></p><p><code>uv run --no-project --python .venv/bin/python .venv/bin/python -m pytest -q tests/v1/mp_observability/test_standalone_gc_pacing.py</code></p><p><span lang="en">The standalone change passed 72 tests including the observability configuration and event bus suites on CPython 3.14.11. The tests exercise policy and integration boundaries. They cannot guarantee a given tail latency or long-term memory ceiling.</span><span lang="zh-CN">独立分支在 CPython 3.14.11 通过 72 项测试，含可观测性配置和事件总线。测试覆盖策略和集成边界，无法保证给定的尾延迟或长期内存上限。</span></p>  </main>
+  <script>
+    const languages = document.querySelector('.language');
+    function updateLanguage() {
+      const lang = languages.querySelector(':checked').value;
+      document.documentElement.lang = lang;
+      const title = document.querySelector('title');
+      document.title = lang === 'en' ? title.dataset.en : title.dataset.zh;
+    }
+    languages.addEventListener('change', updateLanguage);
+    updateLanguage();
+
+    for (const figure of document.querySelectorAll('[data-switch]')) {
+      const controls = figure.querySelector('[data-controls]');
+      function updateView() {
+        const state = controls.querySelector(':checked').value;
+        figure.dataset.state = state;
+        for (const panel of figure.querySelectorAll('[data-view]')) {
+          panel.hidden = panel.dataset.view !== state;
+        }
+      }
+      controls.addEventListener('change', updateView);
+      updateView();
+    }
+  </script>
+</body>
+</html>
