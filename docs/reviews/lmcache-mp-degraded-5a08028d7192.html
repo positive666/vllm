@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-en="LMCache · Handling unhealthy misses" data-zh="LMCache · 分片离线时的写入决策">LMCache · Handling unhealthy misses</title>
+  <style>
+    * { box-sizing: border-box; }
+    :root { color-scheme: light; font: 100%/1.5 system-ui, sans-serif; color: #18332e; background: #f8f8f3; }
+    body { max-width: 66rem; margin: auto; padding: 0 clamp(1rem, 4vw, 3rem) 3rem; }
+    header, .figure-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
+    header { border-bottom: 1px solid #b7c6bc; min-height: 4rem; }
+    h1, h2 { font: 500 clamp(1.7rem, 4vw, 3.1rem)/1.15 Georgia, "Noto Serif CJK SC", serif; }
+    h1 { margin: 2rem 0 .65rem; }
+    h2 { font-size: clamp(1.35rem, 3vw, 2rem); margin: 0; }
+    h3, p, figure, ol { margin: 0; }
+    main > p { max-width: 68ch; color: #415b50; }
+    code, .cells { font-family: ui-monospace, monospace; }
+    a { color: #096353; text-underline-offset: .2em; }
+    fieldset { display: flex; flex-wrap: wrap; gap: .35rem; border: 0; padding: 0; margin: 0; min-width: 0; }
+    label { position: relative; cursor: pointer; padding: .35rem .65rem; border: 1px solid currentColor; border-radius: .35rem; }
+    label:has(input:checked) { color: #143e31; background: #d6eddf; }
+    label:has(input:focus-visible), a:focus-visible { outline: 3px solid #177ac3; outline-offset: 2px; }
+    .sr-only, label input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    html:not(:has(#lang-zh:checked)) main [lang="zh-CN"],
+    html:has(#lang-zh:checked) main [lang="en"], [hidden] { display: none !important; }
+    figure { margin-top: 1.5rem; color: #f2f7f1; background: #193732; border-radius: .7rem; }
+    .figure-head, .flow, figcaption { padding: 1rem clamp(.85rem, 2.7vw, 1.7rem); }
+    .figure-head { border-bottom: 1px solid #55736a; }
+    .figure-head label:has(input:focus-visible) { outline-color: white; }
+    .flow { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 1rem; }
+    h3 { font-size: 1rem; margin-bottom: .5rem; }
+    .cells { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem; list-style: none; padding: 0; }
+    .cells li { display: grid; text-align: center; padding: .45rem .2rem; border: 1px solid #83a99b; border-radius: .3rem; }
+    .cells small { font: .8rem/1.4 system-ui, sans-serif; }
+    .stored { color: #143b2e; background: #ace3c8; }
+    .cells .miss { border: 2px dashed #fac299; color: #ffdbb2; }
+    .operation { text-align: center; font-size: .8rem; }
+    .operation::after { display: block; content: '→'; font: 1.8rem/1 monospace; }
+    [data-view] + [data-view] { margin-top: .75rem; }
+    [data-state] [data-view] { margin-top: 0; }
+    [data-controls] { display: none; }
+    [data-state] [data-controls] { display: flex; }
+    figcaption { border-top: 1px solid #55736a; font-size: .93rem; }
+    @media (max-width: 600px) {
+      .flow { grid-template-columns: 1fr; gap: .6rem; }
+      .operation::after { content: '↓'; }
+    }
+    @media print {
+      header fieldset, [data-controls] { display: none !important; }
+      figure { break-inside: avoid; print-color-adjust: exact; }
+    }
+  main{overflow-wrap:anywhere} main h2{margin:1.6rem 0 .45rem} main p{max-width:78ch;margin:.55rem 0} code{font-size:.9em} a{color:#086052}
+.flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:.6rem;margin:.9rem 0}
+.flow>div{padding:1rem;background:#e2f0ec;border-radius:10px;color:#133c31}
+.flow b{display:block;font-size:1.18rem}.action{font-weight:bold;color:#075745} [data-view]{padding:.35rem 0} figcaption{font-size:.93rem}
+  main {overflow-wrap:anywhere} .reading {display:grid;gap:.9rem;margin-block:1.9rem} table {width:100%;border-collapse:collapse;table-layout:fixed;font-size:clamp(.88rem,2.6vw,1.04rem)} th,td {padding:.65rem .38rem;border-bottom:1px solid #99aaa1;text-align:left;vertical-align:top} tbody tr:nth-child(even) {background:#e2efe9} .chain {padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.6rem;list-style:none} .chain li {border-top:3px solid #15785d;padding:.8rem .5rem;background:#f2f6f2} .chain strong {display:block;margin-bottom:6px} pre {white-space:pre-wrap;word-break:break-word;background:#f1f5ef;padding:1rem} code{overflow-wrap:anywhere} details{border-block:1px solid #b7c6bc;padding:.5rem .2rem} summary {cursor:pointer} @media(max-width:650px){.chain {grid-template-columns:1fr} h1{font-size:1.6rem} code{font-size:.87em}} @media(prefers-reduced-motion:reduce){*{animation:none !important;transition:none !important}}
+  </style>
+</head>
+<body>
+  <header>
+    <strong>LMCache</strong>
+    <fieldset class="language">
+      <legend class="sr-only">Language / 语言</legend>
+      <label><input id="lang-en" name="language" type="radio" value="en" checked><span lang="en">English</span></label>
+      <label><input id="lang-zh" name="language" type="radio" value="zh-CN"><span lang="zh-CN">中文</span></label>
+    </fieldset>
+  </header><main><h1><span lang="en">Should this cache miss trigger a write?</span><span lang="zh-CN">这次缓存未命中后还应写回吗？</span></h1><p>[Bugfix][MP] Skip eager stores when a lookup misses during an outage</p><p><span lang="en">Start with an eager, read/write connector. The scheduler reports zero matched tokens and one shard is unavailable. Which requests should a worker receive?</span><span lang="zh-CN">从启用即时写回的读写连接器开始。调度器报告命中零个 token，此时一个分片离线。工作进程应该收到哪些请求？</span></p><p><span lang="en">Base</span><span lang="zh-CN">基线</span> <code>3ec40cfb77441f3e88ef275de97aee2c23de44b8</code><br><span lang="en">Head</span><span lang="zh-CN">本次提交</span> <code>5a08028d7192cd59630f7c7de49f70ac5506a6fb</code></p><section class="reading"><h2><span lang="en">1. Inspect the scheduler decision</span><span lang="zh-CN">1. 核对调度决策</span></h2><p><a href="https://github.com/positive666/LMCache/blob/5a08028d7192cd59630f7c7de49f70ac5506a6fb/lmcache/integration/vllm/lmcache_mp_connector.py#L1684-L1688"><code>get_num_new_matched_tokens</code></a></p><p><span lang="en">Both misses return (0, False). Only an unhealthy miss sets the tracker’s max_offload_tokens to zero. The branch uses the health flag already held by the adapter.</span><span lang="zh-CN">两种未命中都会返回 (0, False)。仅当适配器报告异常且命中为零时，将本次请求的 max_offload_tokens 设为零。这里直接读取适配器已有的健康状态。</span></p><table><thead><tr><th scope="col"><span lang="en">Lookup</span><span lang="zh-CN">查询结果</span></th><th scope="col"><span lang="en">Base metadata</span><span lang="zh-CN">原调度元数据</span></th><th scope="col"><span lang="en">Proposed metadata</span><span lang="zh-CN">修复后调度元数据</span></th></tr></thead><tbody><tr><td><span lang="en">Zero, healthy</span><span lang="zh-CN">零命中，健康</span></td><td><span lang="en">STORE</span><span lang="zh-CN">写回</span></td><td><span lang="en">STORE</span><span lang="zh-CN">写回</span></td></tr><tr><td><span lang="en">Zero, unhealthy</span><span lang="zh-CN">零命中，异常</span></td><td><span lang="en">STORE</span><span lang="zh-CN">写回</span></td><td><span lang="en">Empty</span><span lang="zh-CN">空</span></td></tr><tr><td><span lang="en">Hit or pending</span><span lang="zh-CN">命中或等待中</span></td><td><span lang="en">Existing path</span><span lang="zh-CN">沿用原流程</span></td><td><span lang="en">Same path</span><span lang="zh-CN">沿用原流程</span></td></tr></tbody></table></section><section class="reading"><h2><span lang="en">2. Follow one scheduled request</span><span lang="zh-CN">2. 追踪一条请求</span></h2><ol class="chain"><li><strong>01 · <span lang="en">Adapter</span><span lang="zh-CN">适配器</span></strong><span lang="en">Reports the lookup result and current shard health.</span><span lang="zh-CN">给出命中结果与当前分片健康状态。</span></li><li><strong>02 · <span lang="en">Tracker</span><span lang="zh-CN">请求跟踪器</span></strong><span lang="en">Limits the offload budget for this request. GPU block allocation continues.</span><span lang="zh-CN">约束当前请求的写回预算。GPU 块分配流程照常进行。</span></li><li><strong>03 · <span lang="en">Connector</span><span lang="zh-CN">连接器</span></strong><span lang="en">Builds worker metadata. The unhealthy test case expects no entries.</span><span lang="zh-CN">生成工作进程元数据。分片异常用例的预期是零条目。</span></li></ol><p><a href="https://github.com/positive666/LMCache/blob/5a08028d7192cd59630f7c7de49f70ac5506a6fb/lmcache/integration/vllm/lmcache_mp_connector.py#L1766"><code>update_state_after_alloc</code></a> → <a href="https://github.com/positive666/LMCache/blob/5a08028d7192cd59630f7c7de49f70ac5506a6fb/lmcache/integration/vllm/lmcache_mp_connector.py#L1860"><code>build_connector_meta</code></a></p><p><span lang="en">A change to the lookup return type would also affect callers. The tracker keeps that contract stable, with no new heartbeat or RPC. This PR leaves transport fencing and recovery timing to their existing owners.</span><span lang="zh-CN">新增查询返回类型也会影响调用方。通过跟踪器控制写回，查询接口保持不变，无需新增心跳或 RPC。传输保护和恢复时序仍由现有组件负责。</span></p></section><section class="reading"><h2><span lang="en">3. Check the regression test</span><span lang="zh-CN">3. 检查回归用例</span></h2><p><a href="https://github.com/positive666/LMCache/blob/5a08028d7192cd59630f7c7de49f70ac5506a6fb/tests/integration/vllm/test_mp_connector_kv_roles.py#L1768"><code>test_cache_miss_stores_only_when_scheduler_healthy</code></a></p><p><span lang="en">The two cases share one mocked scheduler setup with kv_both and lazy_offload disabled. A request scheduled for 12 tokens exposes an unwanted STORE. The healthy case catches an overbroad fix that disables cold fills.</span><span lang="zh-CN">两组都模拟调度器，模式为 kv_both，关闭 lazy_offload。调度 12 个 token 即可观察到异常状态下多出的写回。健康用例防止把正常的冷缓存写入也关掉。</span></p><p><span lang="en">The new test alone on the base produced one failure and one pass. With the patch, the three CPU suites reported 159 passes and two CUDA IPC event skips. Ruff, format, isort and codespell passed.</span><span lang="zh-CN">在基线只添加测试时，异常用例失败，健康用例通过。应用修复后，三组 CPU 测试共通过 159 项，跳过 2 项 CUDA IPC 事件测试。Ruff、格式、isort 与 codespell 均通过。</span></p><details open><summary><span lang="en">Reproduce the CPU check</span><span lang="zh-CN">复现 CPU 回归</span></summary><pre>uv run --offline --no-project --python .venv/bin/python .venv/bin/python -B -m pytest \
+  -c /dev/null --noconftest -p no:cacheprovider --rootdir=. --tb=short \
+  -p pytest_asyncio.plugin -p anyio.pytest_plugin -q \
+  tests/integration/vllm/{test_mp_connector_kv_roles,test_mp_nonblocking_lookup,test_mp_lookup_state}.py</pre></details></section><section class="reading"><h2><span lang="en">4. Review the remaining race</span><span lang="zh-CN">4. 审查仍然存在的时序窗口</span></h2><p><span lang="en">Quick recovery can cost one useful fill. The next healthy request can store again. Failure after the check can still interrupt a write. A distributed write barrier would require a separate protocol decision.</span><span lang="zh-CN">检查后立即恢复可能损失一次有效写入机会。下一条健康请求仍能正常写入。检查后再故障仍可打断写入，若要提供分布式写入屏障，需要单独设计协议。</span></p><p><span lang="en">Review the health flag at lookup completion and the scope of the per-request budget. The tests cover scheduled metadata only. Device copies, throughput and long outages need separate measurement. Reverting the guard restores the previous STORE behavior.</span><span lang="zh-CN">请重点核对查询完成时健康标志的含义，以及预算是否仅作用于当前请求。用例只覆盖调度元数据。实际设备拷贝、吞吐和长时间断连仍需单独测量。回退该判断即可恢复之前的写回行为。</span></p></section></main>
+  <script>
+    const languages = document.querySelector('.language');
+    function updateLanguage() {
+      const lang = languages.querySelector(':checked').value;
+      document.documentElement.lang = lang;
+      const title = document.querySelector('title');
+      document.title = lang === 'en' ? title.dataset.en : title.dataset.zh;
+    }
+    languages.addEventListener('change', updateLanguage);
+    updateLanguage();
+
+    for (const figure of document.querySelectorAll('[data-switch]')) {
+      const controls = figure.querySelector('[data-controls]');
+      function updateView() {
+        const state = controls.querySelector(':checked').value;
+        figure.dataset.state = state;
+        for (const panel of figure.querySelectorAll('[data-view]')) {
+          panel.hidden = panel.dataset.view !== state;
+        }
+      }
+      controls.addEventListener('change', updateView);
+      updateView();
+    }
+  </script>
+</body>
+</html>
