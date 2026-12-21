@@ -1,0 +1,31 @@
+.buildkite/test_areas/models_distributed.yaml
+  s_57846360e36416::t_1a39d58acff926 44-56
+docs/configuration/README.md
+  s_57846360e36416::t_1b8f8ed4353b0a 10-12
+docs/configuration/optimization.md
+  s_57846360e36416::t_ca6ad6c7b9712d 156-188
+tests/models/qwen4_exp/test_tpsp.py
+  s_57846360e36416::t_89fc7540d5b032 6,16,18,23,27,38,141,178-183,197,199,276-278,295-552
+vllm/models/qwen4_exp/nvidia/model.py
+  s_57846360e36416::t_bb53486402698b 14,16,87,382,388-389,409,421,436-440,448,455-462,535-569,704-706,714,768,782,831
+vllm/models/qwen4_exp/nvidia/ngram_embedding.py
+  s_57846360e36416::t_e838ff4ad457c2 636-637,640-641,653-659
+vllm/models/qwen4_exp/nvidia/ple_layer.py
+  s_57846360e36416::t_19c5fecb374c5b 421-422,424-425,427,438,453
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e3d4d25025f0844e6fed79446c28d6bf086a58c9",
+  "prompts": {},
+  "sessions": {
+    "s_57846360e36416": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f4c-631a-7ee3-9857-a02d40032d63",
+        "model": "unknown"
+      },
+      "human_author": "Cheng Rui <286040359@qq.com>"
+    }
+  }
+}
