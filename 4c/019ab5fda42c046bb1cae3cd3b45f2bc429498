@@ -1,0 +1,68 @@
+examples/features/speculative_decoding/jetspecpp_qwen38/README.md
+  s_0dd0c9f7973d90::t_0244d1410ea842 157-159
+  s_0dd0c9f7973d90::t_f4d29d5ef986a5 1-156,160-192
+examples/features/speculative_decoding/jetspecpp_qwen38/pyproject.toml
+  s_e23bf233a053a4::t_8e104c4b970cab 1-16
+examples/features/speculative_decoding/jetspecpp_qwen38/vllm_jetspecpp/batch_forecast.py
+  s_e23bf233a053a4::t_10c982f96945c7 1-244
+examples/features/speculative_decoding/jetspecpp_qwen38/vllm_jetspecpp/config.py
+  s_e23bf233a053a4::t_054e2d84f08363 1-181
+examples/features/speculative_decoding/jetspecpp_qwen38/vllm_jetspecpp/draft_runtime.py
+  s_e23bf233a053a4::t_791c507ae9d6f0 1-743
+examples/features/speculative_decoding/jetspecpp_qwen38/vllm_jetspecpp/native_forecast.py
+  s_e23bf233a053a4::t_4ca68076fd7dd9 1-327
+examples/features/speculative_decoding/jetspecpp_qwen38/vllm_jetspecpp/native_graph.py
+  s_e23bf233a053a4::t_9e7ce44e1e4a9c 1-665
+examples/features/speculative_decoding/jetspecpp_qwen38/vllm_jetspecpp/native_redraft.py
+  s_e23bf233a053a4::t_11f9b77fdfb266 1-244
+examples/features/speculative_decoding/jetspecpp_qwen38/vllm_jetspecpp/target_tail.py
+  s_e23bf233a053a4::t_88faa1f56ca996 1-305
+examples/features/speculative_decoding/jetspecpp_qwen38/vllm_jetspecpp/target_tail_consumer.py
+  s_e23bf233a053a4::t_576319de4c164a 1-169
+examples/features/speculative_decoding/jetspecpp_qwen38/vllm_jetspecpp/worker.py
+  s_e23bf233a053a4::t_2abc2219994ce7 1-799
+tests/v1/worker/test_gpu_model_runner_v2.py
+  s_e23bf233a053a4::t_0e4f709f8475ed 17,44-45,53-55,671-806
+tests/v1/worker/test_gpu_warmup_blocks.py
+  s_e23bf233a053a4::t_0da93e554da301 20,23,324-346
+vllm/v1/worker/gpu/async_utils.py
+  s_57846360e36416::t_57fb46f429e834 119-120,262-265
+vllm/v1/worker/gpu/model_runner.py
+  s_57846360e36416::t_da08ab09f7fac2 24,205-208,230,357-375,2487-2506,2602-2611,2653,2698,2700-2730
+vllm/v1/worker/gpu/spec_decode/speculator.py
+  s_57846360e36416::t_55c89f20526bde 5-6,75-83,97-98,148-182
+vllm/v1/worker/gpu/warmup.py
+  s_57846360e36416::t_09a2a749ccd819 36,153-164,178,240,834,877
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4c019ab5fda42c046bb1cae3cd3b45f2bc429498",
+  "prompts": {},
+  "sessions": {
+    "s_0dd0c9f7973d90": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a0faf8-9cd7-7ec2-aa36-721e47a1014f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Cheng Rui <286040359@qq.com>"
+    },
+    "s_57846360e36416": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f4c-631a-7ee3-9857-a02d40032d63",
+        "model": "unknown"
+      },
+      "human_author": "Cheng Rui <286040359@qq.com>"
+    },
+    "s_e23bf233a053a4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-93bb-7301-83fd-71de3efde148",
+        "model": "unknown"
+      },
+      "human_author": "Cheng Rui <286040359@qq.com>"
+    }
+  }
+}
