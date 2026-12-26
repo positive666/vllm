@@ -1,0 +1,33 @@
+tests/models/deepseek_v41/nvidia/test_candidate_indexer.py
+  s_e23bf233a053a4::t_46566132f4b80a 8,90-194
+vllm/models/deepseek_v41/attention.py
+  s_e23bf233a053a4::t_ea414fa13ce04a 49,1055-1062,1139-1144,1514,1750-1757
+vllm/models/deepseek_v41/nvidia/flashmla.py
+  s_e23bf233a053a4::t_2ece158b8783a3 78-83
+vllm/models/deepseek_v41/nvidia/prefill_windows.py
+  s_57846360e36416::t_6f000ca92745bd 1-216
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0900260196b31093d457d2365efd163d83d4b773",
+  "prompts": {},
+  "sessions": {
+    "s_57846360e36416": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f4c-631a-7ee3-9857-a02d40032d63",
+        "model": "unknown"
+      },
+      "human_author": "Cheng Rui <286040359@qq.com>"
+    },
+    "s_e23bf233a053a4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-93bb-7301-83fd-71de3efde148",
+        "model": "unknown"
+      },
+      "human_author": "Cheng Rui <286040359@qq.com>"
+    }
+  }
+}
