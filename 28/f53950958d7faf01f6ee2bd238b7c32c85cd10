@@ -1,0 +1,31 @@
+tests/models/deepseek_v41/nvidia/test_candidate_indexer.py
+  s_e23bf233a053a4::t_6a7daa134af2cf 195-226
+vllm/models/deepseek_v41/attention.py
+  s_e23bf233a053a4::t_84d387f0e96e96 1059,1755
+vllm/models/deepseek_v41/nvidia/prefill_windows.py
+  s_57846360e36416::t_40d567384fbc71 51-53,60,67,85-86,102-103,201
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "28f53950958d7faf01f6ee2bd238b7c32c85cd10",
+  "prompts": {},
+  "sessions": {
+    "s_57846360e36416": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f4c-631a-7ee3-9857-a02d40032d63",
+        "model": "unknown"
+      },
+      "human_author": "Cheng Rui <286040359@qq.com>"
+    },
+    "s_e23bf233a053a4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-93bb-7301-83fd-71de3efde148",
+        "model": "unknown"
+      },
+      "human_author": "Cheng Rui <286040359@qq.com>"
+    }
+  }
+}
