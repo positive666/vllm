@@ -1,0 +1,21 @@
+tests/v1/spec_decode/test_adaptive_verification.py
+  s_d6988063cfa454::t_f6029667c48241 14,100-102,108-113
+vllm/v1/worker/gpu/spec_decode/adaptive_verification.py
+  s_d6988063cfa454::t_da7e73cf57f0ce 426-427
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b597d7ab53f89ff19a0b02db17fcbdcd3d8296d4",
+  "prompts": {},
+  "sessions": {
+    "s_d6988063cfa454": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a0f1cb-29bf-7ea3-8651-a9a0ec4a111b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Cheng Rui <286040359@qq.com>"
+    }
+  }
+}
