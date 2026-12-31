@@ -1,0 +1,29 @@
+tests/kernels/test_engram.py
+  s_d6988063cfa454::t_3f179ef57cf8e2 1477-1479
+  s_d6988063cfa454::t_93dcdaeb461811 1437-1441,1443-1465,1467-1476,1480-1489,1496,1501-1510,1517,1519-1524
+  s_d6988063cfa454::t_3f0895ab9216db 1134-1152,1185,1442,1466
+vllm/models/deepseek_v41/common/engram.py
+  s_d6988063cfa454::t_3f0895ab9216db 1901-1902
+  s_d6988063cfa454::t_291eb636086ba0 1878-1879,1894,1903-1907,1909,1913-1917
+  s_d6988063cfa454::t_93dcdaeb461811 1881-1885,1890,1908
+docs/serving/expert_parallel_deployment.md
+  s_d6988063cfa454::t_51d1fdc48b77fc 123
+vllm/models/deepseek_v41/nvidia/model.py
+  s_d6988063cfa454::t_1e37ecad6e3fd2 424,426-427
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7a786f84dc2df0651a544e754a1a17df09c2bf77",
+  "prompts": {},
+  "sessions": {
+    "s_d6988063cfa454": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a0f1cb-29bf-7ea3-8651-a9a0ec4a111b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Cheng Rui <286040359@qq.com>"
+    }
+  }
+}

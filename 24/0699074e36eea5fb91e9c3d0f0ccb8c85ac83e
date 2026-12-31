@@ -1,0 +1,22 @@
+vllm/model_executor/layers/fused_moe/runner/moe_runner.py
+  s_d6988063cfa454::t_ec3b8f9c6ad655 777,782-794
+  s_d6988063cfa454::t_d7447de817bd64 778-781
+vllm/models/deepseek_v41/nvidia/model.py
+  s_d6988063cfa454::t_ec3b8f9c6ad655 215
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "240699074e36eea5fb91e9c3d0f0ccb8c85ac83e",
+  "prompts": {},
+  "sessions": {
+    "s_d6988063cfa454": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a0f1cb-29bf-7ea3-8651-a9a0ec4a111b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Cheng Rui <286040359@qq.com>"
+    }
+  }
+}

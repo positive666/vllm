@@ -1,0 +1,33 @@
+vllm/models/qwen4_exp/nvidia/qsa.py
+  s_0dd0c9f7973d90::t_c4434828b4d378 537,546,549
+docs/configuration/optimization.md
+  s_0dd0c9f7973d90::t_05eb38ad8819e2 631-637
+vllm/models/qwen4_exp/nvidia/qsa_indexer.py
+  s_0dd0c9f7973d90::t_c4434828b4d378 185-191,543-544
+vllm/models/qwen4_exp/nvidia/ops/qsa_indexer.py
+  s_30a5ad12c9575e::t_d6d8b63a31701e 763-764,791,794
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1bd87f423e8d198aaf1595386bd876c5e55d754e",
+  "prompts": {},
+  "sessions": {
+    "s_0dd0c9f7973d90": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a0faf8-9cd7-7ec2-aa36-721e47a1014f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Cheng Rui <286040359@qq.com>"
+    },
+    "s_30a5ad12c9575e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24427-f490-7721-b437-6299ab5f3149",
+        "model": "unknown"
+      },
+      "human_author": "Cheng Rui <286040359@qq.com>"
+    }
+  }
+}

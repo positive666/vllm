@@ -1,0 +1,41 @@
+benchmarks/kernels/qsa_h20/README.md
+  s_e23bf233a053a4::t_0a56c8f923b36a 1-59
+benchmarks/kernels/qsa_h20/analyze.py
+  s_e23bf233a053a4::t_b35c6e0f59b82d 1-289
+benchmarks/kernels/qsa_h20/bench_main_ab.py
+  s_e23bf233a053a4::t_2276ba0bb271f8 1-200
+benchmarks/kernels/qsa_h20/device_check.py
+  s_e23bf233a053a4::t_c0dc113091fda4 1-74
+benchmarks/kernels/qsa_h20/eval_stacked.py
+  s_e23bf233a053a4::t_e8937227aa6d8d 1-78
+benchmarks/kernels/qsa_h20/expected.sha256
+  s_e23bf233a053a4::t_344efb0161e945 1-7
+benchmarks/kernels/qsa_h20/fixed_cd.py
+  s_e23bf233a053a4::t_bf8f97dd662090 1-192
+benchmarks/kernels/qsa_h20/prepare.py
+  s_e23bf233a053a4::t_408e4aa019678e 1-170
+benchmarks/kernels/qsa_h20/quality.py
+  s_e23bf233a053a4::t_bc21beeb4be074 1-139
+benchmarks/kernels/qsa_h20/reference_c.py
+  s_e23bf233a053a4::t_ec271f265f1ff2 1-147
+benchmarks/kernels/qsa_h20/run.sh
+  s_e23bf233a053a4::t_5fb25a9531a7e3 1-151
+benchmarks/kernels/qsa_h20/scored.py
+  s_e23bf233a053a4::t_189bd295c2f46e 1-358
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9aa9267fa9fc76efff27635fd12cb284e9d894df",
+  "prompts": {},
+  "sessions": {
+    "s_e23bf233a053a4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-93bb-7301-83fd-71de3efde148",
+        "model": "unknown"
+      },
+      "human_author": "Cheng Rui <286040359@qq.com>"
+    }
+  }
+}

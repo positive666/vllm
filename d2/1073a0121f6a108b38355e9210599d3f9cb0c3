@@ -1,0 +1,43 @@
+docs/configuration/optimization.md
+  s_e23bf233a053a4::t_824e8b46f05017 634-691
+tests/models/qwen4_exp/test_qsa_reference.py
+  s_e23bf233a053a4::t_e3003f0f793fa5 1720-1727,1770,1776,1778-1779,1803,3288-3460
+tests/models/qwen4_exp/test_tpsp.py
+  s_e23bf233a053a4::t_eb9b785c87b331 304-306,317-325,348-356,358-384
+vllm/config/attention.py
+  s_57846360e36416::t_572ffc452ad221 116,120-122,126
+vllm/models/qwen4_exp/nvidia/ops/qsa.py
+  s_e23bf233a053a4::t_749c2f47dca636 1037,1064-1065,1070-1071
+vllm/models/qwen4_exp/nvidia/ops/qsa_grouped_prefill.py
+  s_e23bf233a053a4::t_b7efc30743b978 10,15-112,140-146,151-156,165-170,181-186,216-217,220-259
+vllm/models/qwen4_exp/nvidia/qsa.py
+  s_e23bf233a053a4::t_ca3ef5cbb9a96a 85-89,324-332,335,757-758,760,769-771,790,1000-1002,1004-1005,1028
+vllm/models/qwen4_exp/nvidia/qsa_indexer.py
+  s_e23bf233a053a4::t_c079cbbf6e7c2c 6,109-111,115,142-225,234,241,263,271-274,356-360,428,633-634,639
+vllm/models/qwen4_exp/nvidia/qsa_metadata.py
+  s_e23bf233a053a4::t_4fd61639eb2462 35,92-188,215-219,302-308
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d21073a0121f6a108b38355e9210599d3f9cb0c3",
+  "prompts": {},
+  "sessions": {
+    "s_57846360e36416": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f4c-631a-7ee3-9857-a02d40032d63",
+        "model": "unknown"
+      },
+      "human_author": "Cheng Rui <286040359@qq.com>"
+    },
+    "s_e23bf233a053a4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-93bb-7301-83fd-71de3efde148",
+        "model": "unknown"
+      },
+      "human_author": "Cheng Rui <286040359@qq.com>"
+    }
+  }
+}

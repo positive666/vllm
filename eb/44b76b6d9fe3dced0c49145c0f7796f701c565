@@ -1,0 +1,35 @@
+docs/configuration/optimization.md
+  s_e23bf233a053a4::t_7ba3df121f10d1 634-639
+tests/models/qwen4_exp/test_qsa_reference.py
+  s_57846360e36416::t_69d953660e63bc 3226,3266-3273
+tests/models/qwen4_exp/test_tpsp.py
+  s_57846360e36416::t_4026ee9e46a883 541-547
+vllm/config/attention.py
+  s_57846360e36416::t_88f1f6ca07f15c 127-130
+vllm/models/qwen4_exp/nvidia/qsa_indexer.py
+  s_57846360e36416::t_fe8d389b4e7a23 117-126,282,646-649
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "eb44b76b6d9fe3dced0c49145c0f7796f701c565",
+  "prompts": {},
+  "sessions": {
+    "s_57846360e36416": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f4c-631a-7ee3-9857-a02d40032d63",
+        "model": "unknown"
+      },
+      "human_author": "Cheng Rui <286040359@qq.com>"
+    },
+    "s_e23bf233a053a4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-93bb-7301-83fd-71de3efde148",
+        "model": "unknown"
+      },
+      "human_author": "Cheng Rui <286040359@qq.com>"
+    }
+  }
+}

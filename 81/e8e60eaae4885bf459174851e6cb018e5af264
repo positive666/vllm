@@ -1,0 +1,48 @@
+examples/features/speculative_decoding/jetspecpp_qwen38/README.md
+  s_0dd0c9f7973d90::t_25a13f1196dd0d 148-149
+  s_0dd0c9f7973d90::t_5f6c4587f33340 145,147,154-156,166,171-183
+examples/features/speculative_decoding/jetspecpp_qwen38/vllm_jetspecpp/config.py
+  s_30a5ad12c9575e::t_4b7666e9225079 42,82,105-106
+examples/features/speculative_decoding/jetspecpp_qwen38/vllm_jetspecpp/draft_runtime.py
+  s_30a5ad12c9575e::t_99e41812cad370 593-594
+examples/features/speculative_decoding/jetspecpp_qwen38/vllm_jetspecpp/native_forecast.py
+  s_30a5ad12c9575e::t_62c0746693ec49 303,314
+examples/features/speculative_decoding/jetspecpp_qwen38/vllm_jetspecpp/native_graph.py
+  s_eecd02aef6cf8d::t_e8af1ed13c2839 165-183,185,202,213-214,235-236,467
+examples/features/speculative_decoding/jetspecpp_qwen38/vllm_jetspecpp/native_redraft.py
+  s_eecd02aef6cf8d::t_5070dd648c1033 3,22,61-62
+examples/features/speculative_decoding/jetspecpp_qwen38/vllm_jetspecpp/worker.py
+  s_30a5ad12c9575e::t_ccb104d58dfd5c 259,379,400-402,409-414,609,628,666-668,744-748
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "81e8e60eaae4885bf459174851e6cb018e5af264",
+  "prompts": {},
+  "sessions": {
+    "s_0dd0c9f7973d90": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a0faf8-9cd7-7ec2-aa36-721e47a1014f",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Cheng Rui <286040359@qq.com>"
+    },
+    "s_30a5ad12c9575e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24427-f490-7721-b437-6299ab5f3149",
+        "model": "unknown"
+      },
+      "human_author": "Cheng Rui <286040359@qq.com>"
+    },
+    "s_eecd02aef6cf8d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24f3c-8666-7a60-a8f2-9b9fc5f2689f",
+        "model": "unknown"
+      },
+      "human_author": "Cheng Rui <286040359@qq.com>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+tests/v1/attention/test_sparse_mla_backends.py
+  s_e23bf233a053a4::t_778ebfdc8dac8f 125,2815-2842
+vllm/v1/attention/backends/mla/indexer.py
+  s_e23bf233a053a4::t_48eaf3eabc0104 36,940-959,1117-1135,1702-1708
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9357d9376177deb22579235bba10d063550f7d3f",
+  "prompts": {},
+  "sessions": {
+    "s_e23bf233a053a4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-93bb-7301-83fd-71de3efde148",
+        "model": "unknown"
+      },
+      "human_author": "Cheng Rui <286040359@qq.com>"
+    }
+  }
+}
